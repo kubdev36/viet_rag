@@ -135,6 +135,22 @@ The script prints `hit@1`, `hit@3`, `hit@k` and `MRR`, overall and per group. Fo
 - **Cost:** about 1 s more per question (0.4 s → 1.4–1.8 s in the eval, including embedding), and about 0.5 GB of VRAM.
 - **Labelling error found by the reranker.** One "unanswerable" question ("how many days of annual leave?") is in fact answered by the sample employee handbook in another dataset, which the evaluation also searches. The reranker gave it 0.90. It was replaced with a question that no document answers. This affects only the unanswerable-question statistics.
 
+**Query rewriting (experiment, off by default).** Everyday wording such as "sang tên" (transfer the title) does not appear in the law, which says "đăng ký biến động" (register a change). The idea: before searching, `qwen2.5:7b` rewrites the question in the documents' own vocabulary. Results from the rewritten question are added to the original ones, and the rerank score is the higher of the two. Measured on `legal-v1-hard` against reranking alone:
+
+| | Rerank only | + rewrite, first prompt | + rewrite, second prompt |
+|---|---|---|---|
+| hit@5 | **95.7%** | 91.3% | 78.3% |
+| article number, hit@5 | **100%** | 83.3% | **100%** |
+| everyday wording, hit@5 | **91.7%** | **91.7%** | 58.3% |
+| unanswerable above the 0.05 threshold | **0 / 5** | 2 / 5 | 1 / 5 |
+| lowest top score of an answerable question | 0.008 | 0.027 | **0.452** |
+| seconds per question | **1.6** | 6.3 | 4.5 |
+
+- **First prompt:** written for legal text. The model invented content: it guessed what "Điều 13" says (wrongly), and added "because I was cheated" to a question about cancelling a door-to-door purchase.
+- **Second prompt:** domain-neutral. It names the documents being searched so that the model infers the field, forbids guessing what the documents say, and skips questions that cite an article number. Article lookups recovered, but the rewritten questions pulled in passages that look very relevant without answering. Their average top rerank score rose to 0.93, which pushed correct answers out of the top 5.
+- **Kept, off by default** (`QUERY_REWRITE=false`; `rewrite` in the search API). Its one benefit is real: answerable questions get much higher top scores. With the first prompt, two questions that the threshold blocked ("sang tên", a boundary dispute) rose to 0.57 and 0.64. With the second, no answerable question falls under the threshold at all. That does not outweigh the ranking loss and the extra time with a 7B model. Worth re-testing with a stronger model, or using the rewrite only for the "not found" decision.
+- The prompt examples are deliberately from fields with no documents in the evaluation set (medicine, laptops, labour law), so the model is not shown any test answer.
+
 **With structure-aware chunking (week 5):**
 
 | Configuration | legal-v1 hit@1 | hit@5 | MRR | hard hit@1 | hit@5 | MRR | hard: article hit@5 | hard: everyday hit@5 |

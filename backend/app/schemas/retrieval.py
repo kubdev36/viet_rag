@@ -13,6 +13,8 @@ class QueryRequest(BaseModel):
     mode: Literal["vector", "keyword", "hybrid"] | None = None
     # Chấm lại ứng viên bằng cross-encoder; bỏ trống = bật nếu máy chủ có cấu hình RERANK_URL.
     rerank: bool | None = None
+    # Viết lại câu hỏi bằng thuật ngữ pháp lý trước khi tìm (thử nghiệm); bỏ trống = theo cấu hình.
+    rewrite: bool | None = None
 
 
 class MultiQueryRequest(QueryRequest):

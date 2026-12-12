@@ -19,13 +19,16 @@ class OllamaProvider:
             payload["options"] = {"num_gpu": 0}
         return self._post("/api/embed", payload)["embeddings"]
 
-    def chat(self, messages: list[Message]) -> str:
+    def chat(self, messages: list[Message], *, max_tokens: int | None = None) -> str:
+        options: dict = {"num_ctx": self._s.num_ctx, "temperature": 0.2}
+        if max_tokens is not None:
+            options["num_predict"] = max_tokens
         payload = {
             "model": self._s.llm_model,
             "messages": messages,
             "stream": False,
             "keep_alive": self._s.keep_alive,
-            "options": {"num_ctx": self._s.num_ctx, "temperature": 0.2},
+            "options": options,
         }
         return self._post("/api/chat", payload)["message"]["content"]
 

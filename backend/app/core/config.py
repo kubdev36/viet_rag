@@ -51,6 +51,10 @@ class Settings(BaseSettings):
     # Trọng số của danh sách BM25 khi gộp với danh sách vector (trọng số 1). Chọn bằng bộ đánh giá.
     hybrid_keyword_weight: float = 1.0
 
+    # Thử nghiệm: LLM viết lại câu hỏi đời thường bằng thuật ngữ pháp lý trước khi tìm (thêm một lần gọi
+    # LLM mỗi câu hỏi). Xem app/services/retrieval.py.
+    query_rewrite: bool = False
+
     # Rerank: chấm lại các ứng viên bằng cross-encoder qua API /v1/rerank (app/llm/rerank.py).
     # Bỏ trống RERANK_URL để tắt.
     rerank_url: str | None = None

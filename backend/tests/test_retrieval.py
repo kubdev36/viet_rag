@@ -6,6 +6,7 @@ import httpx
 import pytest
 
 from app.core.config import settings
+from app.llm import LLMUnavailable
 from app.llm.rerank import HttpReranker, RerankUnavailable
 from app.models import Chunk, Document, KnowledgeBase
 from app.rag import keywords
@@ -244,3 +245,91 @@ def test_http_reranker_raises_unavailable_on_connection_error():
     reranker._client = httpx.Client(base_url="http://rerank", transport=httpx.MockTransport(handler))
     with pytest.raises(RerankUnavailable):
         reranker.rerank("q", ["a"])
+
+
+# --- Viết lại câu hỏi -------------------------------------------------------------------------------
+
+
+class RewritingLLM(FixedLLM):
+    """Viết lại mọi câu hỏi thành `reply`; ghi lại số lần được gọi."""
+
+    def __init__(self, reply: str):
+        self.reply = reply
+        self.calls = 0
+        self.prompts: list[str] = []
+
+    def chat(self, messages, *, max_tokens=None):
+        self.calls += 1
+        self.prompts.append(messages[-1]["content"])
+        return self.reply
+
+
+class RewriteDown(FixedLLM):
+    def chat(self, messages, *, max_tokens=None):
+        raise LLMUnavailable("Ollama tắt")
+
+
+def test_rewrite_finds_passages_only_the_legal_wording_matches(db, laws, monkeypatch):
+    llm = RewritingLLM("Truy vấn: góp vốn")
+    monkeypatch.setattr(retrieval, "get_llm", lambda: llm)
+    assert retrieval.search(db, "bỏ tiền vào công ty", top_k=3, mode="keyword") == []
+
+    hits = retrieval.search(db, "bỏ tiền vào công ty", top_k=3, mode="keyword", rewrite=True)
+    assert [h.content for h in hits] == ["Thành viên phải góp vốn trong thời hạn 90 ngày."]
+    # Điểm BM25 hiển thị vẫn theo câu gốc, câu gốc không có từ nào khớp.
+    assert hits[0].keyword_score is None
+    assert llm.calls == 1
+
+
+def test_rewrite_is_off_by_default(db, laws, monkeypatch):
+    llm = RewritingLLM("góp vốn")
+    monkeypatch.setattr(retrieval, "get_llm", lambda: llm)
+    retrieval.search(db, "bỏ tiền vào công ty", top_k=3)
+    assert llm.calls == 0
+
+
+def test_rerank_keeps_the_better_score_of_original_and_rewritten_query(db, laws, monkeypatch):
+    class QueryAwareReranker:
+        def rerank(self, query, documents):
+            return [0.8 if query == "góp vốn" and "góp vốn" in d else 0.02 for d in documents]
+
+    monkeypatch.setattr(retrieval, "get_llm", lambda: RewritingLLM("góp vốn"))
+    monkeypatch.setattr(retrieval, "get_reranker", lambda: QueryAwareReranker())
+    hits = retrieval.search(db, "bỏ tiền vào công ty", top_k=3, rewrite=True)
+    assert hits[0].content.startswith("Thành viên phải góp vốn")
+    assert hits[0].rerank_score == 0.8
+
+
+def test_search_still_works_when_rewrite_fails(db, laws, monkeypatch):
+    monkeypatch.setattr(retrieval, "get_llm", lambda: RewriteDown())
+    hits = retrieval.search(db, "góp vốn", top_k=3, mode="keyword", rewrite=True)
+    assert hits[0].content.startswith("Thành viên phải góp vốn")
+
+
+@pytest.mark.parametrize(
+    ("reply", "expected"),
+    [
+        ("Truy vấn: đăng ký biến động\nGiải thích: ...", "đăng ký biến động"),
+        ('"đăng ký biến động"', "đăng ký biến động"),
+        ("  BỎ TIỀN VÀO CÔNG TY ", None),  # giống câu gốc: không có gì mới để tìm
+        ("", None),
+    ],
+)
+def test_rewrite_query_parses_model_reply(monkeypatch, reply, expected):
+    monkeypatch.setattr(retrieval, "get_llm", lambda: RewritingLLM(reply))
+    assert retrieval.rewrite_query("bỏ tiền vào công ty", []) == expected
+
+
+def test_rewrite_prompt_names_the_documents_in_scope(db, laws, kbs, monkeypatch):
+    llm = RewritingLLM("góp vốn")
+    monkeypatch.setattr(retrieval, "get_llm", lambda: llm)
+    retrieval.search(db, "bỏ tiền vào công ty", top_k=3, kb_ids=[laws], rewrite=True)
+    # Chỉ tài liệu của bộ đang tìm, tên tệp bỏ đuôi: model tự suy ra lĩnh vực.
+    assert llm.prompts == ["Tài liệu: luat\nCâu hỏi: bỏ tiền vào công ty\nTruy vấn:"]
+
+
+def test_questions_naming_an_article_are_not_rewritten(db, laws, monkeypatch):
+    llm = RewritingLLM("góp vốn")
+    monkeypatch.setattr(retrieval, "get_llm", lambda: llm)
+    retrieval.search(db, "Điều 47 quy định gì?", top_k=3, rewrite=True)
+    assert llm.calls == 0

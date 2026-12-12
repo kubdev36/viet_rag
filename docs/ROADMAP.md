@@ -22,7 +22,7 @@ Thứ tự đã thống nhất: phần cốt lõi → bộ đánh giá → Agent
 
 | Tuần  | Việc |
 |---|---|
-| 10–12 | **Agentic RAG bằng code:** LLM tự quyết định tìm thêm, đọc các chunk lân cận, chia nhỏ câu hỏi; giới hạn số vòng lặp; đo trên câu hỏi nhiều bước |
+| 10–12 | **Agentic RAG bằng code:** LLM tự quyết định tìm thêm, đọc các chunk lân cận, chia nhỏ câu hỏi; giới hạn số vòng lặp; đo trên câu hỏi nhiều bước. Bài học từ thử nghiệm viết lại câu hỏi: qwen2.5 7B hay thêm ý không có trong câu hỏi, nên mọi bước do LLM quyết định phải được đo so với cách làm không có nó, và cần so sánh với model mạnh hơn |
 | 13–15 | **PDF phức tạp:** Docling cho bố cục và bảng, PaddleOCR cho bản scan, chuyển bảng thành Markdown; đo chất lượng trước và sau |
 | 16–17 | **Đăng nhập** (JWT), dữ liệu riêng theo người dùng, API key, hoàn thiện tài liệu API |
 | 18–20 | **Knowledge graph đơn giản:** trích xuất thực thể–quan hệ, lưu trong PostgreSQL, hiển thị đồ thị, dùng đồ thị để mở rộng kết quả tìm kiếm |
@@ -52,5 +52,6 @@ Canvas agent kéo-thả · knowledge compilation · bot đa kênh · nhiều lo�
 | 12/12/2026 | **Tuần 6:** hybrid + **rerank** (20 ứng viên) · `legal-v1-hard` | **95,7%** | **0,849** | hit@1 = **78,3%**. Hỏi theo số điều: 100%; câu đời thường: 50% → 91,7%. Câu không có đáp án: điểm rerank cao nhất ≤ 0,038 (cosine 0,41–0,51) |
 | 12/12/2026 | **Tuần 6:** vector + rerank · `legal-v1` / `legal-v1-hard` | 100% / 78,3% | 0,954 / 0,670 | Hỏi theo số điều chỉ 33%: rerank không cứu được nếu ứng viên không có đúng điều |
 | 12/12/2026 | **Tuần 6:** số ứng viên rerank 10 / 20 / 40 · `legal-v1-hard` | 78,3% / 95,7% / 95,7% | 0,728 / 0,849 / 0,838 | ~1,1 / 1,6 / 2,0 s mỗi câu → chọn 20 |
+| 12/12/2026 | **Thử nghiệm:** hybrid + rerank + viết lại câu hỏi (qwen2.5 7B) · `legal-v1-hard`, prompt 1 / prompt 2 | 91,3% / 78,3% | 0,806 / 0,761 | ❌ Kém hơn chỉ rerank (95,7%). Câu đời thường 91,7% / 58,3%; 4,5–6,3 s mỗi câu. Lợi ích duy nhất: câu có đáp án không bị ngưỡng chặn nhầm (điểm thấp nhất 0,008 → 0,45). Để mặc định tắt |
 
 

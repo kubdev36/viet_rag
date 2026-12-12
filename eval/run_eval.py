@@ -59,6 +59,7 @@ def main() -> int:
     p.add_argument("--api", default="http://localhost:8000")
     p.add_argument("--mode", choices=["vector", "keyword", "hybrid"], help="bỏ trống = theo cấu hình máy chủ")
     p.add_argument("--rerank", choices=["on", "off"], help="bật/tắt rerank; bỏ trống = theo cấu hình máy chủ")
+    p.add_argument("--rewrite", choices=["on", "off"], help="viết lại câu hỏi; bỏ trống = theo cấu hình")
     p.add_argument("--label", default="", help="tên cấu hình, ví dụ 'vector-only' hoặc 'hybrid+rerank'")
     args = p.parse_args()
 
@@ -73,11 +74,18 @@ def main() -> int:
     negatives: list[dict] = []
     started = time.perf_counter()
     rerank = {"on": True, "off": False}.get(args.rerank)
+    rewrite = {"on": True, "off": False}.get(args.rewrite)
     with httpx.Client(base_url=args.api, timeout=300) as client:
         for item in items:
             r = client.post(
                 url,
-                json={"query": item["question"], "top_k": args.k, "mode": args.mode, "rerank": rerank},
+                json={
+                    "query": item["question"],
+                    "top_k": args.k,
+                    "mode": args.mode,
+                    "rerank": rerank,
+                    "rewrite": rewrite,
+                },
             )
             r.raise_for_status()
             results = r.json()
@@ -129,6 +137,7 @@ def main() -> int:
                 "label": args.label,
                 "mode": args.mode,
                 "rerank": args.rerank,
+                "rewrite": args.rewrite,
                 "questions": Path(args.questions).name,
                 "kb": args.kb,
                 "k": args.k,

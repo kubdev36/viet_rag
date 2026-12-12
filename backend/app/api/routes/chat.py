@@ -33,6 +33,7 @@ def search_many(body: MultiQueryRequest, db: DbSession) -> list[SearchHit]:
         min_score=body.min_score,
         mode=body.mode,
         rerank=body.rerank,
+        rewrite=body.rewrite,
     )
 
 
@@ -52,6 +53,7 @@ def search(kb: KnowledgeBaseDep, body: QueryRequest, db: DbSession) -> list[Sear
         min_score=body.min_score,
         mode=body.mode,
         rerank=body.rerank,
+        rewrite=body.rewrite,
     )
 
 

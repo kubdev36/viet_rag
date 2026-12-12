@@ -12,6 +12,11 @@ thứ tự kết quả mới phụ thuộc chế độ.
 
 Rerank (nếu có cấu hình RERANK_URL): khoảng 20 ứng viên đầu, sau khi bỏ trùng, được cross-encoder chấm
 lại (app/llm/rerank.py) và xếp theo điểm đó. Dịch vụ rerank lỗi thì giữ thứ tự cũ thay vì báo lỗi.
+
+Viết lại câu hỏi (QUERY_REWRITE, thử nghiệm): LLM chuyển cách nói đời thường sang từ ngữ mà tài liệu
+đang tìm thường dùng (với luật: "sang tên" -> "đăng ký biến động"); lĩnh vực suy ra từ tên các tài liệu
+trong phạm vi tìm. Câu viết lại chỉ là nguồn ứng viên thêm: vẫn tìm bằng câu gốc, gộp cả hai bằng RRF, và
+điểm rerank là điểm cao hơn trong hai lần chấm. LLM lỗi thì tìm như bình thường.
 """
 
 import logging
@@ -24,11 +29,12 @@ from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.llm import get_llm
+from app.llm import LLMUnavailable, get_llm
 from app.llm.rerank import RerankUnavailable, get_reranker
 from app.models import Chunk, Document, KnowledgeBase
 from app.rag import keywords, legal
 from app.rag.chunking import search_text
+from app.rag.prompts import REWRITE_SYSTEM_PROMPT, build_rewrite_prompt
 from app.schemas.retrieval import SearchHit
 
 log = logging.getLogger(__name__)
@@ -134,6 +140,46 @@ def _article_ranking(
     return {chunk_id: 1 - float(dist) for chunk_id, dist in db.execute(stmt)}
 
 
+def _source_names(db: Session, kb_ids: Sequence[uuid.UUID] | None, limit: int = 20) -> list[str]:
+    """Tên các tài liệu trong phạm vi tìm: tên văn bản (với luật) hoặc tên tệp bỏ đuôi."""
+    law = (
+        select(Chunk.meta["law"].astext)
+        .where(Chunk.document_id == Document.id, Chunk.meta["law"].astext.is_not(None))
+        .limit(1)
+        .scalar_subquery()
+    )
+    stmt = select(Document.filename, law).where(Document.status == "done").order_by(Document.created_at)
+    if kb_ids is not None:
+        stmt = stmt.where(Document.kb_id.in_(kb_ids))
+    names: list[str] = []
+    for filename, title in db.execute(stmt.limit(limit)):
+        name = title or filename.rsplit(".", 1)[0].replace("-", " ").replace("_", " ")
+        if name not in names:
+            names.append(name)
+    return names
+
+
+def rewrite_query(query: str, sources: list[str]) -> str | None:
+    """Câu hỏi diễn đạt lại bằng từ ngữ của tài liệu; None nếu không viết lại được hoặc giống câu gốc."""
+    try:
+        reply = get_llm().chat(
+            [
+                {"role": "system", "content": REWRITE_SYSTEM_PROMPT},
+                {"role": "user", "content": build_rewrite_prompt(query, sources)},
+            ],
+            max_tokens=80,
+        )
+    except LLMUnavailable as e:
+        log.warning("Bỏ qua viết lại câu hỏi: %s", e)
+        return None
+    lines = [line.strip() for line in reply.strip().splitlines() if line.strip()]
+    rewritten = lines[0].removeprefix("Truy vấn:").strip().strip('"') if lines else ""
+    if not rewritten or rewritten.casefold() == query.strip().casefold():
+        return None
+    log.info("Viết lại câu hỏi: %r -> %r", query, rewritten)
+    return rewritten
+
+
 def _fuse(rankings: Sequence[tuple[Sequence[uuid.UUID], float]]) -> list[uuid.UUID]:
     """Reciprocal Rank Fusion có trọng số: điểm = tổng trọng_số / (k + thứ hạng) trên các danh sách."""
     scores: dict[uuid.UUID, float] = {}
@@ -159,31 +205,47 @@ def search(
     min_score: float = 0.0,
     mode: SearchMode | None = None,
     rerank: bool | None = None,
+    rewrite: bool | None = None,
 ) -> list[SearchHit]:
     """kb_ids = None: tìm trong mọi bộ tài liệu. mode = None: theo settings.search_mode.
 
     rerank = None: rerank nếu máy chủ có cấu hình; False: tắt; True mà không có cấu hình thì bỏ qua.
+    rewrite = None: theo settings.query_rewrite.
     """
     mode = mode or settings.search_mode
     reranker = get_reranker() if rerank is not False else None
     # Số kết quả lấy trước khi cắt còn top_k: nhiều hơn khi rerank, để cross-encoder có đủ ứng viên.
     n_candidates = max(top_k, settings.rerank_candidates) if reranker else top_k
     pool = max(_MIN_POOL, top_k * _OVERFETCH, n_candidates)
-    query_vector = get_llm().embed([query])[0]
+    # Câu hỏi nêu số điều đã có nhánh tìm theo điều; viết lại chỉ thêm rủi ro model đoán nội dung điều đó.
+    want_rewrite = (settings.query_rewrite if rewrite is None else rewrite) and not legal.article_numbers_in(
+        query
+    )
+    rewritten = rewrite_query(query, _source_names(db, kb_ids)) if want_rewrite else None
+    queries = [query] if rewritten is None else [query, rewritten]
+    vectors = get_llm().embed(queries)
+    query_vector = vectors[0]
 
-    by_vector = _vector_ranking(db, query_vector, pool, kb_ids) if mode != "keyword" else {}
-    by_keyword = _keyword_ranking(db, query, pool, kb_ids) if mode != "vector" else {}
-    if mode == "vector":
-        order = list(by_vector)
-    elif mode == "keyword":
-        order = list(by_keyword)
-    else:
-        rankings = [(list(by_vector), 1.0), (list(by_keyword), settings.hybrid_keyword_weight)]
-        if articles := legal.article_numbers_in(query):
-            by_article = _article_ranking(db, query_vector, articles, pool, kb_ids)
-            rankings.append((list(by_article), 1.0))
-            by_vector = {**by_article, **by_vector}  # để dùng lại độ tương đồng đã tính
-        order = _fuse(rankings)
+    # Mỗi câu (gốc, viết lại) cho một danh sách vector và một danh sách từ khóa. Điểm hiển thị (cosine,
+    # BM25) luôn tính theo câu gốc.
+    keyword_weight = settings.hybrid_keyword_weight if mode == "hybrid" else 1.0
+    rankings: list[tuple[list[uuid.UUID], float]] = []
+    by_vector: dict[uuid.UUID, float] = {}
+    by_keyword: dict[uuid.UUID, float] = {}
+    for i, (q, vector) in enumerate(zip(queries, vectors, strict=True)):
+        if mode != "keyword":
+            ranking = _vector_ranking(db, vector, pool, kb_ids)
+            rankings.append((list(ranking), 1.0))
+            by_vector = ranking if i == 0 else by_vector
+        if mode != "vector":
+            ranking = _keyword_ranking(db, q, pool, kb_ids)
+            rankings.append((list(ranking), keyword_weight))
+            by_keyword = ranking if i == 0 else by_keyword
+    if mode == "hybrid" and (articles := legal.article_numbers_in(query)):
+        by_article = _article_ranking(db, query_vector, articles, pool, kb_ids)
+        rankings.append((list(by_article), 1.0))
+        by_vector = {**by_article, **by_vector}  # để dùng lại độ tương đồng đã tính
+    order = rankings[0][0] if len(rankings) == 1 else _fuse(rankings)
 
     similarity = dict(by_vector)
     similarity.update(_similarities(db, query_vector, [cid for cid in order if cid not in similarity]))
@@ -233,6 +295,9 @@ def search(
     if reranker and hits:
         try:
             scores = reranker.rerank(query, texts)
+            if rewritten is not None:
+                # Đoạn luật có thể chỉ khớp với câu đã viết lại bằng thuật ngữ pháp lý.
+                scores = [max(a, b) for a, b in zip(scores, reranker.rerank(rewritten, texts), strict=True)]
         except RerankUnavailable as e:
             log.warning("Bỏ qua rerank: %s", e)
         else:
