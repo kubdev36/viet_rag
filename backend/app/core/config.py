@@ -41,6 +41,15 @@ class Settings(BaseSettings):
     chunk_overlap_chars: int = 150
     embed_batch_size: int = 16
 
+    # Worker xử lý tài liệu (app/worker.py)
+    worker_poll_seconds: float = 1.0
+    # Quá thời gian này không thấy heartbeat thì coi như worker đã chết, trả việc lại hàng đợi.
+    # Heartbeat chạy ở luồng riêng mỗi lease/4 giây, nên không phụ thuộc thời gian một lô embedding.
+    worker_lease_seconds: int = 60
+    worker_max_attempts: int = 3
+    # Chờ trước lần thử lại thứ n: retry_base * 2^(n-1) giây.
+    worker_retry_base_seconds: int = 15
+
 
 @lru_cache
 def get_settings() -> Settings:

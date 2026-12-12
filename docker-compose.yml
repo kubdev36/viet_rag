@@ -1,3 +1,21 @@
+# Biến môi trường dùng chung cho backend (API) và worker.
+x-app-env: &app-env
+  DATABASE_URL: postgresql+psycopg://vietrag:vietrag@db:5432/vietrag
+  # Đổi STORAGE_BACKEND=local để lưu file vào ./data/uploads thay vì SeaweedFS.
+  STORAGE_BACKEND: ${STORAGE_BACKEND:-s3}
+  S3_ENDPOINT_URL: http://seaweedfs:8333
+  S3_ACCESS_KEY: vietrag
+  S3_SECRET_KEY: vietrag-secret-local
+  S3_BUCKET: vietrag
+  UPLOAD_DIR: /data/uploads
+  CORS_ORIGINS: '["http://localhost:5173","http://localhost:3000"]'
+  OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+  LLM_MODEL: ${LLM_MODEL:-qwen2.5:7b}
+  EMBED_MODEL: ${EMBED_MODEL:-bge-m3}
+  NUM_CTX: ${NUM_CTX:-8192}
+  EMBED_ON_CPU: ${EMBED_ON_CPU:-true}
+  WORKER_LEASE_SECONDS: ${WORKER_LEASE_SECONDS:-60}
+
 services:
   db:
     image: pgvector/pgvector:pg17
@@ -30,21 +48,7 @@ services:
 
   backend:
     build: ./backend
-    environment:
-      DATABASE_URL: postgresql+psycopg://vietrag:vietrag@db:5432/vietrag
-      # Đổi STORAGE_BACKEND=local để lưu file vào ./data/uploads thay vì SeaweedFS.
-      STORAGE_BACKEND: ${STORAGE_BACKEND:-s3}
-      S3_ENDPOINT_URL: http://seaweedfs:8333
-      S3_ACCESS_KEY: vietrag
-      S3_SECRET_KEY: vietrag-secret-local
-      S3_BUCKET: vietrag
-      UPLOAD_DIR: /data/uploads
-      CORS_ORIGINS: '["http://localhost:5173","http://localhost:3000"]'
-      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
-      LLM_MODEL: ${LLM_MODEL:-qwen2.5:7b}
-      EMBED_MODEL: ${EMBED_MODEL:-bge-m3}
-      NUM_CTX: ${NUM_CTX:-8192}
-      EMBED_ON_CPU: ${EMBED_ON_CPU:-true}
+    environment: *app-env
     volumes:
       - ./data:/data
       - ./eval:/eval
@@ -58,6 +62,29 @@ services:
       # Backend tự thử lại khi kho S3 chưa sẵn sàng (app/storage/s3.py), nên chỉ cần khởi động sau.
       seaweedfs:
         condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  # Xử lý tài liệu (parse, chunk, embedding) lấy việc từ hàng đợi trong PostgreSQL.
+  # Chạy nhiều bản: docker compose up -d --scale worker=2
+  worker:
+    build: ./backend
+    command: python -m app.worker
+    environment: *app-env
+    volumes:
+      - ./data:/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # Chờ backend chạy xong migration.
+    depends_on:
+      backend:
+        condition: service_healthy
+    # Đủ thời gian để xong lô embedding đang chạy (CPU có thể mất ~60 giây) rồi trả việc về hàng đợi.
+    stop_grace_period: 90s
+    restart: unless-stopped
 
   frontend:
     build: ./frontend

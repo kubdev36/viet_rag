@@ -17,6 +17,10 @@ export interface DocumentItem {
   error: string | null;
   n_chunks: number;
   created_at: string;
+  /** Số lần worker đã nhận xử lý tài liệu này. */
+  attempts: number;
+  progress_done: number;
+  progress_total: number;
 }
 
 export interface Chunk {

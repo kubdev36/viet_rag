@@ -16,6 +16,9 @@ class DocumentRead(BaseModel):
     error: str | None
     n_chunks: int
     created_at: datetime
+    attempts: int
+    progress_done: int
+    progress_total: int
 
 
 class ChunkRead(BaseModel):

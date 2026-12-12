@@ -13,7 +13,8 @@ The design is inspired by [RAGFlow](https://github.com/infiniflow/ragflow). All 
 ## Features
 
 - **Datasets.** Group documents into datasets that you can create, rename and delete.
-- **Ingestion pipeline.** Upload PDF, DOCX, TXT or MD files. They are parsed (keeping page numbers), chunked and embedded in the background, and their status updates live.
+- **Ingestion pipeline.** Upload PDF, DOCX, TXT or MD files. A separate worker parses them (keeping page numbers and table column names), chunks and embeds them, and reports progress live.
+- **Durable job queue in PostgreSQL.** Workers claim jobs with `SELECT … FOR UPDATE SKIP LOCKED`, keep a heartbeat lease, retry transient failures with backoff, and hand jobs back on shutdown. If a worker crashes mid-job, the job is reclaimed and finished. You can run several workers in parallel.
 - **Chunk viewer.** See the original file side by side with the chunks produced from it.
 - **Retrieval testing.** Tune the similarity threshold and top-k, then see which chunks a query retrieves, with scores and highlighted terms.
 - **Cited chat.** Answers are grounded in the retrieved chunks. Each `[n]` citation shows its source passage on hover. Conversations are kept per dataset.
@@ -28,7 +29,7 @@ The design is inspired by [RAGFlow](https://github.com/infiniflow/ragflow). All 
 | File storage | S3-compatible object storage (SeaweedFS in Docker; also works with MinIO, AWS S3, R2) via boto3, or local disk |
 | AI (local) | Ollama · `bge-m3` (1024-dim embeddings) · `qwen2.5:7b` (answers) |
 | Frontend | React 19 · TypeScript · Vite · TanStack Query · React Router · Tailwind CSS v4 · lucide-react |
-| Infrastructure | Docker Compose (db, seaweedfs, backend, frontend/nginx) · GitHub Actions CI |
+| Infrastructure | Docker Compose (db, seaweedfs, backend, worker, frontend/nginx) · GitHub Actions CI with a PostgreSQL service |
 
 ## Run with Docker
 
@@ -48,6 +49,8 @@ docker compose up -d --build
 
 To use a different model, set an environment variable, for example `LLM_MODEL=gemma3:4b docker compose up -d`.
 
+To run more ingestion workers: `docker compose up -d --scale worker=2`. Embedding runs on Ollama, so extra workers help most when Ollama has spare capacity.
+
 Original files are stored in SeaweedFS (bucket `vietrag`, S3 port `8333`). To store them on local disk (`./data/uploads`) instead, run `STORAGE_BACKEND=local docker compose up -d`. Existing files are not migrated when you switch.
 
 > The infrastructure identifiers (Postgres user/database, S3 bucket and access key) are still named `vietrag`, from before the project was renamed. They are left as is so existing Docker volumes keep working.
@@ -57,7 +60,7 @@ Original files are stored in SeaweedFS (bucket `vietrag`, S3 port `8333`). To st
 Run the database and backend in Docker, and the frontend with Vite for hot reload:
 
 ```bash
-docker compose up -d db seaweedfs backend
+docker compose up -d db seaweedfs backend worker
 cd frontend
 npm install
 npm run dev          # http://localhost:5173, proxies /api to the backend
@@ -66,8 +69,9 @@ npm run dev          # http://localhost:5173, proxies /api to the backend
 Checks (the same ones CI runs):
 
 ```bash
-# Backend
-docker compose run --rm --no-deps -v ./backend:/app backend sh -c "ruff check . && ruff format --check . && pytest -q"
+# Backend. The queue tests need a separate, disposable PostgreSQL database (all data in it is wiped):
+docker compose exec db createdb -U vietrag vietrag_test
+docker compose run --rm -v ./backend:/app \n  -e TEST_DATABASE_URL=postgresql+psycopg://vietrag:vietrag@db:5432/vietrag_test \n  backend sh -c "ruff check . && ruff format --check . && pytest -q"
 
 # Frontend
 cd frontend && npm run lint && npm run build
@@ -98,10 +102,11 @@ backend/
     db/           engine, session
     models/       ORM models (SQLAlchemy)
     schemas/      API request/response contracts (Pydantic)
-    services/     use cases: ingestion, retrieval, chat
+    services/     use cases: job queue, ingestion, retrieval, chat
     rag/          pure logic: parsing, chunking, prompts
     llm/          LLM interface + Ollama implementation
     storage/      file storage interface + local disk and S3 implementations
+    worker.py     ingestion worker entry point (python -m app.worker)
   alembic/        database migrations
   tests/
 frontend/

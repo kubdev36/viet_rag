@@ -54,10 +54,26 @@ def _parse_pdf(data: bytes) -> list[Block]:
 def _parse_docx(data: bytes) -> list[Block]:
     d = docx.Document(io.BytesIO(data))
     blocks = [Block(p.text.strip()) for p in d.paragraphs if p.text.strip()]
-    # Bảng được nối vào cuối, mỗi dòng thành "ô | ô | ô". Giữ đúng thứ tự bảng/đoạn để giai đoạn sau.
+    # Bảng được nối vào cuối. Giữ đúng thứ tự bảng/đoạn để giai đoạn sau.
     for table in d.tables:
-        rows = [" | ".join(cell.text.strip() for cell in row.cells) for row in table.rows]
-        text = "\n".join(r for r in rows if r.strip(" |"))
+        text = _table_to_text([[cell.text.strip() for cell in row.cells] for row in table.rows])
         if text:
             blocks.append(Block(text))
     return blocks
+
+
+def _table_to_text(rows: list[list[str]]) -> str:
+    """Mỗi dòng dữ liệu được ghi kèm tên cột ("Cột: giá trị; ...").
+
+    Nếu chỉ ghi "ô | ô | ô", mô hình nhỏ dễ gán nhầm giá trị của dòng này cho dòng bên cạnh;
+    ghi kèm tên cột thì mỗi dòng tự đủ nghĩa, kể cả khi bị chia sang chunk khác.
+    """
+    rows = [r for r in rows if any(r)]
+    if not rows:
+        return ""
+    header, *body = rows
+    if body and all(header):
+        return "\n".join(
+            "; ".join(f"{h}: {v}" for h, v in zip(header, row, strict=False) if v) for row in body
+        )
+    return "\n".join(" | ".join(row) for row in rows)

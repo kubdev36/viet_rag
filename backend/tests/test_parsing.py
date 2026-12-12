@@ -22,7 +22,30 @@ def test_parse_docx_paragraphs_and_tables():
     d.save(buf)
 
     blocks = parse(buf.getvalue(), "quy-che.DOCX")
+    # Bảng chỉ có dòng tiêu đề: giữ nguyên dạng "ô | ô".
     assert [b.text for b in blocks] == ["Điều 1. Phạm vi điều chỉnh", "Hạng mục | Giá trị"]
+
+
+def test_parse_docx_table_rows_carry_column_names():
+    d = docx.Document()
+    table = d.add_table(rows=3, cols=3)
+    for r, values in enumerate(
+        [
+            ("Loại phụ cấp", "Mức", "Điều kiện"),
+            ("Điện thoại", "300.000", "Nhân viên kinh doanh"),
+            ("Gửi xe", "200.000", ""),
+        ]
+    ):
+        for c, v in enumerate(values):
+            table.rows[r].cells[c].text = v
+    buf = io.BytesIO()
+    d.save(buf)
+
+    [block] = parse(buf.getvalue(), "phu-cap.docx")
+    assert block.text == (
+        "Loại phụ cấp: Điện thoại; Mức: 300.000; Điều kiện: Nhân viên kinh doanh\n"
+        "Loại phụ cấp: Gửi xe; Mức: 200.000"
+    )
 
 
 def test_parse_pdf_keeps_page_numbers():

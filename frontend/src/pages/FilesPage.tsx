@@ -32,22 +32,42 @@ function StatusCell({ doc }: { doc: DocumentItem }) {
 
   switch (doc.status) {
     case "queued":
-      return (
+      // Có lỗi kèm theo nghĩa là lần trước thất bại và worker đã hẹn thử lại.
+      return doc.error ? (
+        <span className="flex items-center gap-1.5 text-warn" title={doc.error}>
+          <RefreshCw className="size-3.5" />
+          Chờ thử lại (lần {doc.attempts + 1})
+        </span>
+      ) : (
         <span className="flex items-center gap-1.5 text-fg-subtle">
           <Clock className="size-3.5" />
           Đang chờ
         </span>
       );
     case "parsing":
-    case "embedding":
+    case "embedding": {
+      const known = doc.status === "embedding" && doc.progress_total > 0;
+      const pct = known ? Math.round((doc.progress_done / doc.progress_total) * 100) : 0;
       return (
-        <div className="w-32 space-y-1">
-          <span className="text-xs text-fg-muted">{STEP_LABEL[doc.status]}</span>
+        <div className="w-36 space-y-1">
+          <div className="flex justify-between text-xs text-fg-muted">
+            <span>{STEP_LABEL[doc.status]}</span>
+            {known && (
+              <span className="tabular-nums">
+                {doc.progress_done}/{doc.progress_total}
+              </span>
+            )}
+          </div>
           <div className="h-1 overflow-hidden rounded-full bg-card-hover">
-            <div className="h-full w-2/5 animate-indeterminate rounded-full bg-accent" />
+            {known ? (
+              <div className="h-full rounded-full bg-accent transition-[width] duration-500" style={{ width: `${pct}%` }} />
+            ) : (
+              <div className="h-full w-2/5 animate-indeterminate rounded-full bg-accent" />
+            )}
           </div>
         </div>
       );
+    }
     case "done":
       return (
         <span className="flex items-center gap-1.5">

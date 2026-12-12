@@ -13,7 +13,8 @@
 | Dịch vụ | Cổng | Vai trò |
 |---|---|---|
 | `frontend` | 3000 | nginx phục vụ bản build React và chuyển `/api/*` sang backend |
-| `backend` | 8000 | API, xử lý tài liệu chạy nền, tự chạy migration khi khởi động |
+| `backend` | 8000 | API, tự chạy migration khi khởi động |
+| `worker` | — | Xử lý tài liệu (parse, chunk, embedding), lấy việc từ hàng đợi trong PostgreSQL; chạy được nhiều bản |
 | `db` | 5433 | PostgreSQL 17 + pgvector |
 | `seaweedfs` | 8333 | Kho file tương thích S3, chứa file gốc của tài liệu |
 | Ollama | 11434 | Chạy trực tiếp trên Windows để dùng GPU; backend gọi qua `host.docker.internal` |
@@ -34,9 +35,33 @@ Phụ thuộc chỉ đi một chiều: `api → services → rag / llm / models`
 
 ## Luồng nạp tài liệu
 
-1. `POST /api/knowledge-bases/{id}/documents` lưu file với khoá `{kb_id}/{document_id}.{ext}` (vào S3 hoặc ổ đĩa), tạo bản ghi `queued` rồi trả về ngay (202).
-2. Tác vụ nền chạy `services/ingestion.process_document`: `parsing` → `embedding` → `done` (hoặc `error`, kèm thông báo lỗi).
+1. `POST /api/knowledge-bases/{id}/documents` lưu file với khoá `{kb_id}/{document_id}.{ext}` (vào S3 hoặc ổ đĩa), tạo bản ghi `queued` rồi trả về ngay (202). API không tự xử lý tài liệu.
+2. Worker (`app/worker.py`) lấy việc bằng `services/queue.claim_next` rồi chạy `services/ingestion.process_document`: `parsing` → `embedding` (báo tiến độ `progress_done/progress_total` sau mỗi lô) → `done`.
 3. Frontend tự làm mới danh sách mỗi 2 giây khi còn tài liệu đang xử lý.
+
+### Hàng đợi trong PostgreSQL
+
+Bảng `documents` chính là hàng đợi: mỗi dòng `status = queued` và `run_after <= now()` là một việc.
+
+```
+queued ──claim (SKIP LOCKED)──► parsing ──► embedding ──► done
+  ▲                                │            │
+  │  lỗi tạm thời, còn lượt thử    └─────┬──────┘
+  ├──────────────────────────────────────┤ lỗi đọc tệp, hoặc hết lượt thử ──► error
+  │  worker tắt êm (SIGTERM): trả việc, không tính lượt
+  └─ worker chết: hết hạn thuê (lease) → requeue_stale thu hồi
+```
+
+| Cơ chế | Cách làm |
+|---|---|
+| Không lấy trùng việc | `UPDATE … WHERE id = (SELECT … FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING id`: nhiều worker chạy song song không chờ nhau, không lấy trùng |
+| Phát hiện worker chết | Luồng heartbeat riêng cập nhật `locked_at` mỗi `lease/4` giây; quá `WORKER_LEASE_SECONDS` (mặc định 60) không có heartbeat thì việc được thu hồi |
+| Chặn worker "sống lại" | Mọi lần ghi của worker kèm `WHERE locked_by = :worker_id` (fencing). Việc đã giao cho worker khác thì worker cũ không ghi được gì, kết quả của nó bị bỏ |
+| Thử lại | Lỗi ở bước embedding/lưu (Ollama tắt, mất kết nối) được hẹn thử lại sau 15 s, 30 s…; tối đa `WORKER_MAX_ATTEMPTS` (3) lần. Lỗi đọc tệp không thử lại |
+| Tắt êm | Nhận SIGTERM thì làm xong lô embedding đang chạy, trả việc về hàng đợi và không tính lượt thử |
+| Xoá khi đang xử lý | Worker phát hiện tài liệu không còn, bỏ việc mà không báo lỗi |
+
+Các trường hợp trên đều có kiểm thử chạy trên PostgreSQL thật (`backend/tests/test_queue.py`), và đã được thử trực tiếp: `docker compose kill worker` giữa lúc đang embedding, bật lại thì tài liệu được thu hồi và xử lý xong.
 
 ## Luồng hỏi đáp
 
@@ -51,7 +76,8 @@ Phụ thuộc chỉ đi một chiều: `api → services → rag / llm / models`
 | PostgreSQL + pgvector thay vì vector DB riêng | Một hệ thống cho cả dữ liệu quan hệ, vector và (sau này) full-text | Ở quy mô hàng chục triệu vector, DB chuyên dụng sẽ nhanh hơn |
 | Model embedding chạy CPU (`EMBED_ON_CPU`) | GPU 6 GB không chứa nổi cả hai model; độ trễ giảm từ ~32 giây xuống ~4 giây | Nạp tài liệu dài chậm hơn |
 | `num_ctx` = 8192 đặt rõ | Ngữ cảnh mặc định của Ollama có thể ngắn, làm mất đoạn tài liệu mà không báo lỗi | Tốn thêm VRAM |
-| BackgroundTasks cho xử lý nền | Đơn giản, đủ cho giai đoạn 1 | Mất việc nếu server tắt giữa chừng → tuần 2 thay bằng hàng đợi trong PostgreSQL |
+| Hàng đợi trong PostgreSQL (`SKIP LOCKED`) thay vì Celery + Redis | Không thêm dịch vụ; trạng thái việc và trạng thái tài liệu nằm cùng một transaction nên không bao giờ lệch nhau | Worker phải hỏi DB định kỳ (mỗi 1 giây); ở hàng nghìn việc mỗi giây thì broker chuyên dụng hợp hơn |
+| Heartbeat ở luồng riêng thay vì báo sau mỗi lô | Một lô embedding chạy CPU có thể mất ~60 giây; tách heartbeat ra thì lease ngắn vẫn an toàn | Thêm một connection DB cho mỗi việc đang chạy |
 | Chia chunk theo ký tự | Đơn giản, không phụ thuộc tokenizer | Không khớp chính xác với giới hạn token của model |
 | Lưu file qua giao diện `Storage`, mặc định trong Docker là S3 (SeaweedFS) | Cùng mã chạy được trên ổ đĩa, kho tự host hay cloud; chọn bằng `STORAGE_BACKEND` | Thêm một dịch vụ chạy nền (~vài trăm MB RAM) |
 | SeaweedFS thay vì MinIO | MinIO không còn phát hành image Docker miễn phí; SeaweedFS ổn định, giấy phép Apache 2.0 | Giao diện quản trị đơn giản hơn MinIO |

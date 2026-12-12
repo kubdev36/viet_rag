@@ -1,14 +1,14 @@
 from pathlib import Path
 from urllib.parse import quote
 
-from fastapi import APIRouter, BackgroundTasks, File, HTTPException, Response, UploadFile, status
-from sqlalchemy import select
+from fastapi import APIRouter, File, HTTPException, Response, UploadFile, status
+from sqlalchemy import select, update
 
 from app.api.deps import DbSession, DocumentDep, KnowledgeBaseDep
-from app.models import Chunk, Document, DocumentStatus
+from app.models import Chunk, Document
 from app.rag.parsing import SUPPORTED_EXTENSIONS
 from app.schemas.document import ChunkRead, DocumentRead
-from app.services import ingestion
+from app.services import queue
 from app.storage import get_storage, object_key
 
 router = APIRouter(tags=["documents"])
@@ -32,7 +32,7 @@ def list_documents(kb: KnowledgeBaseDep, db: DbSession) -> list[Document]:
     status_code=status.HTTP_202_ACCEPTED,
 )
 def upload_documents(
-    kb: KnowledgeBaseDep, db: DbSession, background: BackgroundTasks, files: list[UploadFile] = File(...)
+    kb: KnowledgeBaseDep, db: DbSession, files: list[UploadFile] = File(...)
 ) -> list[Document]:
     names = [Path(f.filename or "").name for f in files]
     unsupported = [n for n in names if Path(n).suffix.lower() not in SUPPORTED_EXTENSIONS]
@@ -50,20 +50,19 @@ def upload_documents(
         db.flush()  # cần id trước khi lưu file
         storage.save(object_key(doc), upload.file.read())
         docs.append(doc)
+    # Tài liệu mới có status "queued": worker (app/worker.py) sẽ nhận và xử lý.
     db.commit()
-    for doc in docs:
-        background.add_task(ingestion.process_document, doc.id)
     return docs
 
 
 @router.post(
     "/documents/{doc_id}/reprocess", response_model=DocumentRead, status_code=status.HTTP_202_ACCEPTED
 )
-def reprocess_document(doc: DocumentDep, db: DbSession, background: BackgroundTasks) -> Document:
-    doc.status = DocumentStatus.QUEUED
-    doc.error = None
+def reprocess_document(doc: DocumentDep, db: DbSession) -> Document:
+    # Nếu một worker đang xử lý dở, locked_by bị xoá nên kết quả cũ của nó sẽ bị bỏ (fencing).
+    db.execute(update(Document).where(Document.id == doc.id).values(**queue.enqueue_values()))
     db.commit()
-    background.add_task(ingestion.process_document, doc.id)
+    db.refresh(doc)
     return doc
 
 
