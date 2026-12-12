@@ -187,11 +187,11 @@ export function FilesPage() {
                   aria-label="Chọn tất cả"
                 />
               </th>
-              <th className="px-2 py-2.5 font-medium">Tên</th>
-              <th className="px-2 py-2.5 font-medium">Ngày tải lên</th>
-              <th className="px-2 py-2.5 font-medium">Số chunk</th>
-              <th className="px-2 py-2.5 font-medium">Trạng thái</th>
-              <th className="w-16 px-4 py-2.5 text-right font-medium">Thao tác</th>
+              <th className="w-[45%] px-2 py-2.5 font-medium">Tên</th>
+              <th className="px-2 py-2.5 font-medium whitespace-nowrap">Ngày tải lên</th>
+              <th className="px-2 py-2.5 font-medium whitespace-nowrap">Số chunk</th>
+              <th className="w-44 px-2 py-2.5 font-medium whitespace-nowrap">Trạng thái</th>
+              <th className="w-24 px-4 py-2.5 text-right font-medium whitespace-nowrap">Thao tác</th>
             </tr>
           </thead>
           <tbody>
