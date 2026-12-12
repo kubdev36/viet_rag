@@ -1,7 +1,8 @@
 import uuid
+from datetime import datetime
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import ForeignKey, Index, Integer, Text, text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, Text, text, true
 from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -26,6 +27,11 @@ class Chunk(Base):
     # Vị trí trong văn bản có cấu trúc (app/rag/legal.py): law, chapter, article, clauses, location,
     # heading. NULL với tài liệu chia theo cách chung.
     meta: Mapped[dict | None] = mapped_column(JSONB)
+    # Chunk bị tắt vẫn được giữ (bật lại được) nhưng không xuất hiện trong tìm kiếm và hỏi đáp.
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    # Lần cuối người dùng sửa nội dung hoặc tự thêm chunk; NULL nếu chunk do hệ thống tạo và chưa sửa.
+    # Xử lý lại tài liệu sẽ chia chunk từ đầu và ghi đè các chỉnh sửa này.
+    edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     @property
     def location(self) -> str | None:

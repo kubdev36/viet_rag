@@ -44,11 +44,17 @@ export const api = {
     for (const file of files) form.append("files", file);
     return request<DocumentItem[]>(`/knowledge-bases/${kbId}/documents`, { method: "POST", body: form });
   },
-  reprocessDocument: (docId: string) =>
-    request<DocumentItem>(`/documents/${docId}/reprocess`, { method: "POST" }),
+  /** force: xử lý lại cả khi có chunk đã sửa tay (không có force thì máy chủ trả 409). */
+  reprocessDocument: (docId: string, force = false) =>
+    request<DocumentItem>(`/documents/${docId}/reprocess${force ? "?force=true" : ""}`, { method: "POST" }),
   deleteDocument: (docId: string) => request<void>(`/documents/${docId}`, { method: "DELETE" }),
   documentFileUrl: (docId: string) => `/api/documents/${docId}/file`,
   listChunks: (docId: string) => request<Chunk[]>(`/documents/${docId}/chunks`),
+  createChunk: (docId: string, content: string) =>
+    request<Chunk>(`/documents/${docId}/chunks`, postJson({ content })),
+  updateChunk: (chunkId: string, patch: { content?: string; enabled?: boolean }) =>
+    request<Chunk>(`/chunks/${chunkId}`, { ...postJson(patch), method: "PATCH" }),
+  deleteChunk: (chunkId: string) => request<void>(`/chunks/${chunkId}`, { method: "DELETE" }),
 
   search: (kbId: string, query: string, topK: number, minScore = 0, mode?: SearchMode, rerank?: boolean) =>
     request<SearchHit[]>(

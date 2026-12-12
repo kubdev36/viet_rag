@@ -1,3 +1,4 @@
+import uuid
 from pathlib import Path
 from urllib.parse import quote
 
@@ -5,10 +6,11 @@ from fastapi import APIRouter, File, HTTPException, Response, UploadFile, status
 from sqlalchemy import select, update
 
 from app.api.deps import DbSession, DocumentDep, KnowledgeBaseDep
+from app.llm import LLMUnavailable
 from app.models import Chunk, Document
 from app.rag.parsing import SUPPORTED_EXTENSIONS
-from app.schemas.document import ChunkRead, DocumentRead
-from app.services import queue
+from app.schemas.document import ChunkCreate, ChunkRead, ChunkUpdate, DocumentRead
+from app.services import chunks, queue
 from app.storage import get_storage, object_key
 
 router = APIRouter(tags=["documents"])
@@ -58,7 +60,13 @@ def upload_documents(
 @router.post(
     "/documents/{doc_id}/reprocess", response_model=DocumentRead, status_code=status.HTTP_202_ACCEPTED
 )
-def reprocess_document(doc: DocumentDep, db: DbSession) -> Document:
+def reprocess_document(doc: DocumentDep, db: DbSession, force: bool = False) -> Document:
+    # Xử lý lại sẽ chia chunk từ đầu: chỉnh sửa tay bị mất, nên phải xác nhận (force=true).
+    if not force and (n := chunks.count_edited(db, doc)):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"Tài liệu có {n} chunk đã sửa tay hoặc đã tắt; xử lý lại sẽ ghi đè các thay đổi này",
+        )
     # Nếu một worker đang xử lý dở, locked_by bị xoá nên kết quả cũ của nó sẽ bị bỏ (fencing).
     db.execute(update(Document).where(Document.id == doc.id).values(**queue.enqueue_values()))
     db.commit()
@@ -87,3 +95,43 @@ def download_document(doc: DocumentDep) -> Response:
 @router.get("/documents/{doc_id}/chunks", response_model=list[ChunkRead])
 def list_chunks(doc: DocumentDep, db: DbSession) -> list[Chunk]:
     return list(db.scalars(select(Chunk).where(Chunk.document_id == doc.id).order_by(Chunk.ord)))
+
+
+def _get_chunk(chunk_id: uuid.UUID, db: DbSession) -> Chunk:
+    chunk = db.get(Chunk, chunk_id)
+    if chunk is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Không tìm thấy chunk")
+    return chunk
+
+
+def _edit_errors(e: Exception) -> HTTPException:
+    if isinstance(e, chunks.DocumentBusy):
+        return HTTPException(status.HTTP_409_CONFLICT, str(e))
+    if isinstance(e, LLMUnavailable):
+        return HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(e))
+    return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(e))
+
+
+@router.post("/documents/{doc_id}/chunks", response_model=ChunkRead, status_code=status.HTTP_201_CREATED)
+def create_chunk(doc: DocumentDep, body: ChunkCreate, db: DbSession) -> Chunk:
+    try:
+        return chunks.create_chunk(db, doc, body.content)
+    except (chunks.ChunkEditError, LLMUnavailable) as e:
+        raise _edit_errors(e) from e
+
+
+@router.patch("/chunks/{chunk_id}", response_model=ChunkRead)
+def update_chunk(chunk_id: uuid.UUID, body: ChunkUpdate, db: DbSession) -> Chunk:
+    chunk = _get_chunk(chunk_id, db)
+    try:
+        return chunks.update_chunk(db, chunk, content=body.content, enabled=body.enabled)
+    except (chunks.ChunkEditError, LLMUnavailable) as e:
+        raise _edit_errors(e) from e
+
+
+@router.delete("/chunks/{chunk_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_chunk(chunk_id: uuid.UUID, db: DbSession) -> None:
+    try:
+        chunks.delete_chunk(db, _get_chunk(chunk_id, db))
+    except chunks.ChunkEditError as e:
+        raise _edit_errors(e) from e

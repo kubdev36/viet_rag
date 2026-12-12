@@ -74,6 +74,16 @@ queued ──claim (SKIP LOCKED)──► parsing ──► embedding ──► 
 
 Các trường hợp trên đều có kiểm thử chạy trên PostgreSQL thật (`backend/tests/test_queue.py`), và đã được thử trực tiếp: `docker compose kill worker` giữa lúc đang embedding, bật lại thì tài liệu được thu hồi và xử lý xong.
 
+## Sửa chunk bằng tay
+
+`app/services/chunks.py`, API `PATCH /api/chunks/{id}`, `POST /api/documents/{id}/chunks`, `DELETE /api/chunks/{id}`.
+
+- **Sửa nội dung:** tính embedding và chỉ mục từ khóa của riêng chunk đó (nội dung kèm tiêu đề ngữ cảnh, như lúc nạp). Embedding được tính **trước** khi ghi: Ollama lỗi thì trả 503 và chunk giữ nguyên, không bao giờ có nội dung mới đi với vector cũ. Nội dung không đổi thì không gọi model.
+- **Bật/tắt:** chunk tắt bị loại khỏi cả ba nhánh tìm kiếm (vector, BM25, theo số điều) và khỏi thống kê BM25 (N, độ dài trung bình, df), như thể không tồn tại.
+- **Thêm/xoá:** chunk thêm tay nằm cuối tài liệu, không có trang hay vị trí; `n_chunks` của tài liệu được cập nhật cùng transaction.
+- **Đánh dấu:** `edited_at` ghi lần sửa tay. Chỉ sửa được khi tài liệu ở trạng thái `done` (409 nếu đang xử lý, vì chunk sắp bị thay toàn bộ).
+- **Nạp lại:** chia chunk từ đầu nên mất mọi thay đổi tay. Nếu tài liệu có chunk đã sửa, tự thêm hoặc đã tắt, `POST /reprocess` trả 409; giao diện hỏi lại rồi gửi `?force=true`.
+
 ## Luồng hỏi đáp
 
 1. Tìm kiếm lai (`app/services/retrieval.py`):
@@ -101,6 +111,7 @@ Các trường hợp trên đều có kiểm thử chạy trên PostgreSQL thậ
 | Tách từ bằng pyvi, lưu `tsvector` tự dựng (từ ghép nối bằng `_`) | Bộ phân tích của PostgreSQL không biết từ ghép tiếng Việt và sẽ cắt "doanh_nghiệp" ở dấu `_`. Khi đo, tách theo từ ghép tốt hơn theo âm tiết | Image backend nặng thêm ~300 MB (scikit-learn); đổi cách tách thì chạy `python -m app.reindex_keywords` |
 | Rerank bằng cross-encoder sau tìm kiếm lai | Embedding đo "cùng chủ đề", cross-encoder đọc cả câu hỏi lẫn đoạn văn nên đo "có trả lời không". Bộ khó: hit@1 60,9% → 78,3%, câu đời thường hit@5 50% → 91,7%; điểm rerank tách được câu không có đáp án | Thêm ~1 s mỗi câu hỏi và một dịch vụ; chỉ xếp lại được những gì tìm kiếm đã lấy ra |
 | llama.cpp server (GGUF) cho reranker, chạy GPU | Ollama chưa có API rerank. Bản Q8_0 chỉ ~0,5 GB VRAM, chạy cạnh qwen2.5:7b trên GPU 6 GB. API `/v1/rerank` cùng dạng với Jina/Cohere | Trên CPU của máy thử: ~35 s cho 20 đoạn, không dùng được; cần GPU NVIDIA mà Docker truy cập được |
+| Nạp lại tài liệu ghi đè chỉnh sửa tay (có xác nhận) thay vì giữ lại | Sau khi chia lại, chunk cũ không còn tương ứng một–một với chunk mới, nên không có cách giữ chỉnh sửa đáng tin cậy. Máy chủ chặn (409) để giao diện nào cũng phải hỏi người dùng | Muốn giữ chỉnh sửa thì không được nạp lại; về sau có thể lưu chỉnh sửa thành "chunk Hỏi–Đáp" tách khỏi tài liệu gốc |
 | Ngưỡng "không tìm thấy" theo điểm rerank thay vì cosine | Câu không có đáp án vẫn có cosine 0,41–0,51, trùng với câu có đáp án; điểm rerank của chúng ≤ 0,04 | Ngưỡng 0,05 chọn trên 5 câu; chặn nhầm 3/80 câu có đáp án diễn đạt đời thường |
 | RRF thay vì cộng điểm có trọng số | Điểm cosine và BM25 khác thang đo; RRF chỉ dùng thứ hạng nên không cần chuẩn hoá | Bỏ qua khoảng cách điểm: hạng 1 suýt soát và hạng 1 vượt trội được tính như nhau |
 | Chia chunk theo ký tự (tài liệu thường) | Đơn giản, không phụ thuộc tokenizer | Không khớp chính xác với giới hạn token của model |

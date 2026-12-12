@@ -47,12 +47,12 @@ _BM25_SQL = """
 WITH scope AS (
     SELECT count(*) AS n, avg(n_tokens) AS avgdl
     FROM chunks
-    WHERE search_tokens IS NOT NULL {kb_filter}
+    WHERE search_tokens IS NOT NULL AND enabled {kb_filter}
 ),
 cand AS (
     SELECT id, search_tokens, n_tokens
     FROM chunks
-    WHERE search_tokens @@ CAST(:tsquery AS tsquery) {kb_filter}
+    WHERE search_tokens @@ CAST(:tsquery AS tsquery) AND enabled {kb_filter}
 ),
 tf AS (
     SELECT c.id, c.n_tokens, u.lexeme, coalesce(array_length(u.positions, 1), 1) AS tf
@@ -80,7 +80,7 @@ def _vector_ranking(
 ) -> dict[uuid.UUID, float]:
     """id chunk -> độ tương đồng cosine, theo thứ tự giảm dần."""
     distance = Chunk.embedding.cosine_distance(query_vector)
-    stmt = select(Chunk.id, distance).order_by(distance).limit(limit)
+    stmt = select(Chunk.id, distance).where(Chunk.enabled).order_by(distance).limit(limit)
     if kb_ids is not None:
         stmt = stmt.where(Chunk.kb_id.in_(kb_ids))
     return {chunk_id: 1 - float(dist) for chunk_id, dist in db.execute(stmt)}
@@ -125,7 +125,7 @@ def _article_ranking(
     distance = Chunk.embedding.cosine_distance(query_vector)
     stmt = (
         select(Chunk.id, distance)
-        .where(Chunk.meta["article"].astext.in_(articles))
+        .where(Chunk.meta["article"].astext.in_(articles), Chunk.enabled)
         .order_by(distance)
         .limit(limit)
     )

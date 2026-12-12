@@ -32,6 +32,10 @@ export interface Chunk {
   location?: string | null;
   /** Đường dẫn cấu trúc: luật › chương › mục › điều. */
   heading?: string | null;
+  /** Chunk bị tắt không xuất hiện trong tìm kiếm và hỏi đáp. */
+  enabled: boolean;
+  /** Thời điểm người dùng sửa hoặc tự thêm chunk; null nếu do hệ thống tạo. */
+  edited_at: string | null;
 }
 
 export interface SearchHit {

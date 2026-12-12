@@ -68,7 +68,10 @@ export function useUploadDocuments(kbId: string) {
 
 export function useReprocessDocument() {
   const invalidate = useInvalidateKnowledgeBases();
-  return useMutation({ mutationFn: api.reprocessDocument, onSuccess: invalidate });
+  return useMutation({
+    mutationFn: (v: { id: string; force?: boolean }) => api.reprocessDocument(v.id, v.force),
+    onSuccess: invalidate,
+  });
 }
 
 export function useDeleteDocument() {
@@ -78,6 +81,35 @@ export function useDeleteDocument() {
 
 export function useChunks(docId: string) {
   return useQuery({ queryKey: queryKeys.chunks(docId), queryFn: () => api.listChunks(docId) });
+}
+
+/** Làm mới danh sách chunk và số chunk của tài liệu sau khi sửa. */
+function useInvalidateChunks(docId: string) {
+  const qc = useQueryClient();
+  return () =>
+    Promise.all([
+      qc.invalidateQueries({ queryKey: queryKeys.chunks(docId) }),
+      qc.invalidateQueries({ queryKey: queryKeys.knowledgeBases }),
+    ]);
+}
+
+export function useUpdateChunk(docId: string) {
+  const invalidate = useInvalidateChunks(docId);
+  return useMutation({
+    mutationFn: (v: { id: string; content?: string; enabled?: boolean }) =>
+      api.updateChunk(v.id, { content: v.content, enabled: v.enabled }),
+    onSuccess: invalidate,
+  });
+}
+
+export function useCreateChunk(docId: string) {
+  const invalidate = useInvalidateChunks(docId);
+  return useMutation({ mutationFn: (content: string) => api.createChunk(docId, content), onSuccess: invalidate });
+}
+
+export function useDeleteChunk(docId: string) {
+  const invalidate = useInvalidateChunks(docId);
+  return useMutation({ mutationFn: api.deleteChunk, onSuccess: invalidate });
 }
 
 export function useSearch(kbId: string) {

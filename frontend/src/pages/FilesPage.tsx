@@ -12,7 +12,7 @@ import {
 import { type ChangeEvent, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 
-import { api } from "../api/client";
+import { ApiError, api } from "../api/client";
 import { useDeleteDocument, useDocuments, useReprocessDocument, useUploadDocuments } from "../api/queries";
 import type { DocumentItem } from "../api/types";
 import { Button } from "../components/ui/Button";
@@ -108,6 +108,8 @@ export function FilesPage() {
   const [filter, setFilter] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [toDelete, setToDelete] = useState<DocumentItem[] | null>(null);
+  // Tài liệu có chunk đã sửa tay: máy chủ từ chối nạp lại (409) cho tới khi người dùng xác nhận.
+  const [toReprocess, setToReprocess] = useState<DocumentItem[] | null>(null);
 
   const docs = (data ?? []).filter((d) => d.filename.toLowerCase().includes(filter.trim().toLowerCase()));
   // Bỏ chọn các tài liệu không còn tồn tại.
@@ -126,6 +128,21 @@ export function FilesPage() {
     const files = Array.from(e.target.files ?? []);
     e.target.value = "";
     if (files.length) upload.mutate(files);
+  };
+
+  const startReprocess = async (items: DocumentItem[]) => {
+    const results = await Promise.allSettled(items.map((d) => reprocess.mutateAsync({ id: d.id })));
+    const edited = items.filter((_, i) => {
+      const r = results[i];
+      return r.status === "rejected" && r.reason instanceof ApiError && r.reason.status === 409;
+    });
+    if (edited.length) setToReprocess(edited);
+  };
+
+  const confirmReprocess = async () => {
+    if (!toReprocess) return;
+    await Promise.allSettled(toReprocess.map((d) => reprocess.mutateAsync({ id: d.id, force: true })));
+    setToReprocess(null);
   };
 
   const confirmDelete = async () => {
@@ -163,7 +180,7 @@ export function FilesPage() {
       {selectedDocs.length > 0 && (
         <div className="mb-3 flex items-center gap-2 rounded-lg border border-line bg-card px-3 py-2">
           <span className="mr-2 text-fg-muted">Đã chọn {selectedDocs.length}</span>
-          <Button size="sm" onClick={() => selectedDocs.forEach((d) => reprocess.mutate(d.id))}>
+          <Button size="sm" onClick={() => void startReprocess(selectedDocs)}>
             <RefreshCw className="size-3.5" />
             Nạp lại
           </Button>
@@ -245,7 +262,7 @@ export function FilesPage() {
                           icon: Download,
                           onSelect: () => window.open(api.documentFileUrl(doc.id), "_blank"),
                         },
-                        { label: "Nạp lại", icon: RefreshCw, onSelect: () => reprocess.mutate(doc.id) },
+                        { label: "Nạp lại", icon: RefreshCw, onSelect: () => void startReprocess([doc]) },
                         { label: "Xoá", icon: Trash2, danger: true, onSelect: () => setToDelete([doc]) },
                       ]}
                     />
@@ -294,6 +311,26 @@ export function FilesPage() {
         }
         pending={remove.isPending}
         onConfirm={confirmDelete}
+      />
+
+      <ConfirmDialog
+        open={toReprocess !== null}
+        onClose={() => setToReprocess(null)}
+        title="Nạp lại tài liệu đã sửa"
+        message={
+          <>
+            {toReprocess?.length === 1 ? (
+              <b className="text-fg">{toReprocess[0].filename}</b>
+            ) : (
+              `${toReprocess?.length ?? 0} tài liệu`
+            )}{" "}
+            có chunk đã sửa tay hoặc đã tắt. Nạp lại sẽ chia chunk từ đầu và mất các chỉnh sửa, chunk tự thêm và
+            trạng thái bật/tắt.
+          </>
+        }
+        confirmLabel="Vẫn nạp lại"
+        pending={reprocess.isPending}
+        onConfirm={confirmReprocess}
       />
     </div>
   );
