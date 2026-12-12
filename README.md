@@ -85,12 +85,46 @@ docker compose run --rm -v ./backend:/app backend alembic revision --autogenerat
 
 ## Retrieval evaluation
 
+Two question sets over three public Vietnamese laws: Consumer Protection Law 19/2023, Enterprise Law 2020 and Land Law 2024 (consolidated text).
+
+- `eval/legal-v1.jsonl`: 57 single-fact questions.
+- `eval/legal-v1-hard.jsonl`: 28 harder questions in four groups:
+  - everyday wording (`paraphrase`);
+  - lookup by article number (`article`);
+  - facts that look like other facts (`confuser`);
+  - questions the documents cannot answer (`negative`).
+
+Each answerable question names the file and an exact phrase from the passage that answers it. A result counts as a hit when it comes from that file and contains that phrase.
+
 ```bash
-cp eval/questions.example.jsonl eval/questions.jsonl   # then write real questions
-docker compose exec backend python /eval/run_eval.py --kb <kb_id> --label vector-only
+# Upload the three PDFs, wait until they are processed, then:
+docker compose exec backend python /eval/run_eval.py --questions /eval/legal-v1.jsonl --label vector-only
+docker compose exec backend python /eval/run_eval.py --questions /eval/legal-v1-hard.jsonl --label vector-only
+# add --kb <dataset_id> to search a single dataset
 ```
 
-The script prints `hit@k` and `MRR` and saves the results to `eval/results/`, so you can compare configurations.
+The script prints `hit@1`, `hit@3`, `hit@k` and `MRR`, overall and per group. For unanswerable questions it reports the top similarity score instead. Per-question ranks are saved to `eval/results/`.
+
+**Baseline: vector search only** (bge-m3, cosine similarity, top 5, searching all datasets)
+
+| Question set | n | hit@1 | hit@3 | hit@5 | MRR |
+|---|---|---|---|---|---|
+| legal-v1 | 57 | 64.9% | 91.2% | 98.2% | 0.787 |
+| legal-v1-hard, all answerable | 23 | 26.1% | 52.2% | 56.5% | 0.393 |
+| └ everyday wording | 12 | 8.3% | 50.0% | 58.3% | 0.308 |
+| └ article number | 6 | 0.0% | 16.7% | 16.7% | 0.056 |
+| └ look-alike facts | 5 | 100% | 100% | 100% | 1.000 |
+
+What the numbers show:
+- **Everyday wording.** Vector search usually finds the right law, but often not the passage that answers. In "đổi ý thì có hủy được không" ("I changed my mind, can I cancel?"), the word "hủy" (cancel) pulls in the article about deleting personal data.
+- **Article numbers.** Vector search cannot match a query like "Điều 120" (Article 120) to that article. Exact-term search (BM25) should fix this.
+- **Unanswerable questions.** They still get top scores of 0.43–0.60. Answerable questions get 0.55–0.77. The ranges overlap, so no single `min_score` threshold separates the two groups.
+- **Look-alike facts.** This group turned out easy: the questions share many words with the source, so it does not yet test what it was meant to.
+
+**Caveats.**
+- The questions were written by the person building the system, after reading the passages. They lean towards facts that are easy to find, so `legal-v1` in particular is optimistic.
+- With 23–57 questions, a 95% confidence interval spans about ±12 percentage points.
+- Compare configurations question by question. The saved ranks make this possible.
 
 ## Project structure
 

@@ -1,0 +1,35 @@
+// Bộ đánh giá v1 — phần khó: 28 câu trên cùng 3 văn bản luật như legal-v1.jsonl.
+// Bốn nhóm (trường "kind"):
+//   paraphrase  hỏi theo cách nói thường ngày, ít từ trùng với văn bản luật
+//   article     hỏi theo số điều; hai luật có thể trùng số điều (Điều 177)
+//   confuser    dữ kiện gần giống một dữ kiện khác (thời hạn, nhiệm kỳ) trong cùng hoặc khác văn bản
+//   negative    tài liệu không có câu trả lời (expected_doc = null): không tính vào hit@k,
+//               chỉ ghi lại điểm tương đồng cao nhất để chọn ngưỡng min_score sau này
+{"kind": "paraphrase", "question": "Tôi lỡ ký mua máy lọc nước của người đến gõ cửa nhà, giờ đổi ý thì có hủy được không?", "expected_doc": "luat19_2023.pdf", "expected_text": "phải dành tối thiểu 03 ngày làm việc", "article": "Điều 44"}
+{"kind": "paraphrase", "question": "Một người có được mở hai doanh nghiệp tư nhân cùng lúc không?", "expected_doc": "Luat-Doanh-nghiep-2020.pdf", "expected_text": "Mỗi cá nhân chỉ được quyền thành lập một doanh nghiệp tư nhân", "article": "Điều 188"}
+{"kind": "paraphrase", "question": "Doanh nghiệp làm vì cộng đồng phải giữ lại bao nhiêu phần tiền lãi để làm việc xã hội?", "expected_doc": "Luat-Doanh-nghiep-2020.pdf", "expected_text": "Sử dụng ít nhất 51% tổng lợi nhuận sau thuế hằng năm", "article": "Điều 10"}
+{"kind": "paraphrase", "question": "Giám đốc công ty là người nước ngoài, về nước dài ngày thì công ty cần lưu ý gì?", "expected_doc": "Luat-Doanh-nghiep-2020.pdf", "expected_text": "luôn có ít nhất một người đại diện theo pháp luật cư trú tại Việt Nam", "article": "Điều 12"}
+{"kind": "paraphrase", "question": "Bố mẹ cho tôi mảnh đất, sau bao lâu tôi phải đi làm thủ tục sang tên?", "expected_doc": "133-vbhn-vpqh.pdf", "expected_text": "trong thời hạn 30 ngày kể từ ngày có biến động, người sử dụng đất phải đăng ký biến động", "article": "Điều 133"}
+{"kind": "paraphrase", "question": "Hai nhà hàng xóm cãi nhau về ranh giới đất thì trước khi kiện phải đi đâu?", "expected_doc": "133-vbhn-vpqh.pdf", "expected_text": "các bên tranh chấp phải thực hiện hòa giải tại Ủy ban nhân dân cấp xã nơi có đất tranh chấp", "article": "Điều 235"}
+{"kind": "paraphrase", "question": "Kiện công ty vì bán hàng kém chất lượng thì tôi có phải tự chứng minh công ty có lỗi không?", "expected_doc": "luat19_2023.pdf", "expected_text": "trừ việc chứng minh lỗi của tổ chức, cá nhân kinh doanh", "article": "Điều 69"}
+{"kind": "paraphrase", "question": "Công ty muốn đóng cửa hẳn, trả hết nợ rồi thì bao lâu phải nộp hồ sơ?", "expected_doc": "Luat-Doanh-nghiep-2020.pdf", "expected_text": "gửi hồ sơ giải thể doanh nghiệp cho Cơ quan đăng ký kinh doanh trong thời hạn 05 ngày làm việc", "article": "Điều 208"}
+{"kind": "paraphrase", "question": "Làm ăn thua lỗ thì chủ doanh nghiệp tư nhân phải chịu trách nhiệm tới đâu?", "expected_doc": "Luat-Doanh-nghiep-2020.pdf", "expected_text": "do một cá nhân làm chủ và tự chịu trách nhiệm bằng toàn bộ tài sản của mình", "article": "Điều 188"}
+{"kind": "paraphrase", "question": "Người mua hàng có phải làm gì trước khi nhận hàng không?", "expected_doc": "luat19_2023.pdf", "expected_text": "Kiểm tra sản phẩm, hàng hóa trước khi nhận", "article": "Điều 5"}
+{"kind": "paraphrase", "question": "Đang làm thủ tục đóng cửa công ty thì còn được ký hợp đồng mới không?", "expected_doc": "Luat-Doanh-nghiep-2020.pdf", "expected_text": "Ký kết hợp đồng mới, trừ trường hợp để thực hiện giải thể doanh nghiệp", "article": "Điều 211"}
+{"kind": "paraphrase", "question": "Doanh nghiệp tư nhân có được bỏ tiền mua cổ phần của công ty khác không?", "expected_doc": "Luat-Doanh-nghiep-2020.pdf", "expected_text": "Doanh nghiệp tư nhân không được quyền góp vốn thành lập hoặc mua cổ phần", "article": "Điều 188"}
+{"kind": "article", "question": "Điều 120 Luật Doanh nghiệp quy định về vấn đề gì?", "expected_doc": "Luat-Doanh-nghiep-2020.pdf", "expected_text": "Điều 120. Cổ phần phổ thông của cổ đông sáng lập", "article": "Điều 120"}
+{"kind": "article", "question": "Điều 44 Luật Bảo vệ quyền lợi người tiêu dùng nói về gì?", "expected_doc": "luat19_2023.pdf", "expected_text": "Điều 44. Hợp đồng bán hàng tận cửa", "article": "Điều 44"}
+{"kind": "article", "question": "Điều 177 Luật Đất đai quy định nội dung gì?", "expected_doc": "133-vbhn-vpqh.pdf", "expected_text": "Điều 177. Hạn mức nhận chuyển quyền sử dụng đất nông nghiệp", "article": "Điều 177"}
+{"kind": "article", "question": "Điều 177 Luật Doanh nghiệp quy định nội dung gì?", "expected_doc": "Luat-Doanh-nghiep-2020.pdf", "expected_text": "Điều 177. Công ty hợp danh", "article": "Điều 177"}
+{"kind": "article", "question": "Điều 13 Luật Bảo vệ quyền lợi người tiêu dùng là gì?", "expected_doc": "luat19_2023.pdf", "expected_text": "Điều 13. Ngày Quyền của người tiêu dùng Việt Nam", "article": "Điều 13"}
+{"kind": "article", "question": "Điều 85 Luật Đất đai quy định những gì?", "expected_doc": "133-vbhn-vpqh.pdf", "expected_text": "Điều 85. Thông báo thu hồi đất", "article": "Điều 85"}
+{"kind": "confuser", "question": "Công ty cổ phần chưa niêm yết phải báo thay đổi thông tin cổ đông nước ngoài chậm nhất bao lâu?", "expected_doc": "Luat-Doanh-nghiep-2020.pdf", "expected_text": "chậm nhất là 03 ngày làm việc sau khi có thông tin hoặc có thay đổi", "article": "Điều 176"}
+{"kind": "confuser", "question": "Chi nhánh thay đổi thông tin đăng ký hoạt động thì doanh nghiệp phải đăng ký trong bao lâu?", "expected_doc": "Luat-Doanh-nghiep-2020.pdf", "expected_text": "đăng ký thay đổi nội dung Giấy chứng nhận đăng ký hoạt động chi nhánh, văn phòng đại diện trong thời hạn 10 ngày", "article": "Điều 45"}
+{"kind": "confuser", "question": "Cơ quan nhà nước nhận yêu cầu hỗ trợ thương lượng của người tiêu dùng thì phải chuyển cho doanh nghiệp trong bao lâu?", "expected_doc": "luat19_2023.pdf", "expected_text": "có trách nhiệm chuyển yêu cầu của người tiêu dùng đến tổ chức, cá nhân kinh doanh được yêu cầu thương lượng", "article": "Điều 57"}
+{"kind": "confuser", "question": "Họp Đại hội đồng cổ đông lần hai cũng không đủ người thì thông báo mời họp lần ba phải gửi trong bao lâu?", "expected_doc": "Luat-Doanh-nghiep-2020.pdf", "expected_text": "thông báo mời họp lần thứ ba phải được gửi trong thời hạn 20 ngày", "article": "Điều 145"}
+{"kind": "confuser", "question": "Kiểm soát viên của doanh nghiệp nhà nước có nhiệm kỳ bao lâu?", "expected_doc": "Luat-Doanh-nghiep-2020.pdf", "expected_text": "Nhiệm kỳ Kiểm soát viên không quá 05 năm", "article": "Điều 103"}
+{"kind": "negative", "question": "Mức lương tối thiểu vùng năm 2024 là bao nhiêu?", "expected_doc": null}
+{"kind": "negative", "question": "Thuế suất thuế thu nhập doanh nghiệp hiện nay là bao nhiêu phần trăm?", "expected_doc": null}
+{"kind": "negative", "question": "Người lao động được nghỉ phép năm bao nhiêu ngày?", "expected_doc": null}
+{"kind": "negative", "question": "Uống rượu bia lái xe máy bị phạt bao nhiêu tiền?", "expected_doc": null}
+{"kind": "negative", "question": "Quyền tác giả đối với tác phẩm văn học được bảo hộ trong bao lâu?", "expected_doc": null}

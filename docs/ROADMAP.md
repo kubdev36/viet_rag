@@ -10,7 +10,7 @@ Thứ tự đã thống nhất: phần cốt lõi → bộ đánh giá → Agent
 |---|---|---|
 | 1 | Chạy khung có sẵn, cài Ollama, thử với 3–5 tài liệu thật. Đọc hiểu luồng `main → ingest → retrieval → chat` | Hỏi được và nhận câu trả lời có trích dẫn |
 | 2 | ✅ **Xong 12/12/2026.** Hàng đợi xử lý trong PostgreSQL (`SELECT … FOR UPDATE SKIP LOCKED`) thay cho BackgroundTasks; xoá/nạp lại tài liệu; hiển thị tiến độ | Tắt server giữa chừng, bật lại thì tài liệu vẫn được xử lý tiếp. ✅ Đã thử: kill worker giữa chừng, bật lại thì xử lý tiếp; 12 kiểm thử hàng đợi trên PostgreSQL thật |
-| 3 | **Bộ đánh giá v1:** 50 câu hỏi từ tài liệu thật, đo số liệu gốc với tìm kiếm chỉ dùng vector | Có số hit@5 và MRR gốc |
+| 3 | ✅ **Xong 12/12/2026.** **Bộ đánh giá v1:** 57 câu cơ bản (`eval/legal-v1.jsonl`) và 28 câu khó (`eval/legal-v1-hard.jsonl`: diễn đạt đời thường, hỏi theo số điều, dữ kiện dễ nhầm, câu không có đáp án) trên 3 văn bản luật; đo số liệu gốc với tìm kiếm chỉ dùng vector | Có số hit@5 và MRR gốc. ✅ Xem bảng cuối trang |
 | 4 | **BM25 + tách từ tiếng Việt** (underthesea hoặc pyvi), kết hợp với vector bằng Reciprocal Rank Fusion | hit@5 tăng so với số gốc |
 | 5 | **Rerank** bằng `bge-reranker-v2-m3`; thử nghiệm các giá trị top-k | Bảng so sánh: vector / lai / lai + rerank |
 | 6 | Chunk theo cấu trúc: **Hỏi–Đáp** và **văn bản pháp luật** (Chương/Mục/Điều/Khoản, lưu vào metadata) | Trích dẫn hiển thị "Điều 25, Khoản 2" |
@@ -36,4 +36,5 @@ Canvas agent kéo-thả · knowledge compilation · bot đa kênh · nhiều lo�
 
 | Ngày | Cấu hình | hit@5 | MRR | Ghi chú |
 |---|---|---|---|---|
-| | vector-only (số gốc) | | | |
+| 12/12/2026 | vector-only (số gốc), bge-m3 · `legal-v1` (57 câu) | 98,2% | 0,787 | hit@1 = 64,9%. Bộ câu dễ, gần chạm trần |
+| 12/12/2026 | vector-only (số gốc), bge-m3 · `legal-v1-hard` (23 câu có đáp án) | 56,5% | 0,393 | hit@1 = 26,1%. Hỏi theo số điều: hit@5 = 16,7%; diễn đạt đời thường: 58,3%. 5 câu không có đáp án vẫn có điểm 0,43–0,60, trùng khoảng với câu có đáp án (0,55–0,77) |
