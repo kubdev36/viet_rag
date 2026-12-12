@@ -3,7 +3,7 @@ from sqlalchemy import func, select
 
 from app.api.deps import DbSession, KnowledgeBaseDep
 from app.models import Document, KnowledgeBase
-from app.schemas.knowledge_base import KnowledgeBaseCreate, KnowledgeBaseRead
+from app.schemas.knowledge_base import KnowledgeBaseCreate, KnowledgeBaseRead, KnowledgeBaseUpdate
 from app.storage import get_storage, object_key
 
 router = APIRouter(prefix="/knowledge-bases", tags=["knowledge-bases"])
@@ -35,6 +35,15 @@ def create_knowledge_base(body: KnowledgeBaseCreate, db: DbSession) -> Knowledge
 
 @router.get("/{kb_id}", response_model=KnowledgeBaseRead)
 def get_knowledge_base(kb: KnowledgeBaseDep, db: DbSession) -> KnowledgeBaseRead:
+    return KnowledgeBaseRead.model_validate(kb).model_copy(update={"n_documents": _count_documents(db, kb)})
+
+
+@router.patch("/{kb_id}", response_model=KnowledgeBaseRead)
+def update_knowledge_base(
+    kb: KnowledgeBaseDep, body: KnowledgeBaseUpdate, db: DbSession
+) -> KnowledgeBaseRead:
+    kb.name = body.name.strip()
+    db.commit()
     return KnowledgeBaseRead.model_validate(kb).model_copy(update={"n_documents": _count_documents(db, kb)})
 
 

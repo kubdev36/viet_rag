@@ -1,4 +1,4 @@
-# Lộ trình VietRAG
+# Lộ trình RAG Studio
 
 Làm bán thời gian, khoảng 22 tuần. Mỗi tuần kết thúc bằng một thứ **chạy được**. Từ tuần 3 trở đi, mọi thay đổi về tìm kiếm đều được **đo bằng bộ đánh giá** trước và sau.
 

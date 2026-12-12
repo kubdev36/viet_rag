@@ -28,6 +28,14 @@ export function useCreateKnowledgeBase() {
   });
 }
 
+export function useRenameKnowledgeBase() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { id: string; name: string }) => api.renameKnowledgeBase(v.id, v.name),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.knowledgeBases }),
+  });
+}
+
 export function useDeleteKnowledgeBase() {
   const qc = useQueryClient();
   return useMutation({
@@ -73,7 +81,10 @@ export function useChunks(docId: string) {
 }
 
 export function useSearch(kbId: string) {
-  return useMutation({ mutationFn: (v: { query: string; topK: number }) => api.search(kbId, v.query, v.topK) });
+  return useMutation({
+    mutationFn: (v: { query: string; topK: number; minScore: number }) =>
+      api.search(kbId, v.query, v.topK, v.minScore),
+  });
 }
 
 export function useChat(kbId: string) {

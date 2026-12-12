@@ -1,4 +1,4 @@
-# Kiến trúc VietRAG
+# Kiến trúc RAG Studio
 
 ## Tổng quan
 

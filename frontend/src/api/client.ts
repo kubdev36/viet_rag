@@ -30,6 +30,12 @@ export const api = {
   listKnowledgeBases: () => request<KnowledgeBase[]>("/knowledge-bases"),
   getKnowledgeBase: (id: string) => request<KnowledgeBase>(`/knowledge-bases/${id}`),
   createKnowledgeBase: (name: string) => request<KnowledgeBase>("/knowledge-bases", postJson({ name })),
+  renameKnowledgeBase: (id: string, name: string) =>
+    request<KnowledgeBase>(`/knowledge-bases/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    }),
   deleteKnowledgeBase: (id: string) => request<void>(`/knowledge-bases/${id}`, { method: "DELETE" }),
 
   listDocuments: (kbId: string) => request<DocumentItem[]>(`/knowledge-bases/${kbId}/documents`),
@@ -41,10 +47,14 @@ export const api = {
   reprocessDocument: (docId: string) =>
     request<DocumentItem>(`/documents/${docId}/reprocess`, { method: "POST" }),
   deleteDocument: (docId: string) => request<void>(`/documents/${docId}`, { method: "DELETE" }),
+  documentFileUrl: (docId: string) => `/api/documents/${docId}/file`,
   listChunks: (docId: string) => request<Chunk[]>(`/documents/${docId}/chunks`),
 
-  search: (kbId: string, query: string, topK: number) =>
-    request<SearchHit[]>(`/knowledge-bases/${kbId}/search`, postJson({ query, top_k: topK })),
+  search: (kbId: string, query: string, topK: number, minScore = 0) =>
+    request<SearchHit[]>(
+      `/knowledge-bases/${kbId}/search`,
+      postJson({ query, top_k: topK, min_score: minScore }),
+    ),
   chat: (kbId: string, query: string, topK: number) =>
     request<ChatResponse>(`/knowledge-bases/${kbId}/chat`, postJson({ query, top_k: topK })),
 };

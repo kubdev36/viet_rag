@@ -13,16 +13,19 @@ from app.models import Chunk, Document
 from app.schemas.retrieval import SearchHit
 
 
-def search(db: Session, kb_id: uuid.UUID, query: str, top_k: int) -> list[SearchHit]:
+def search(db: Session, kb_id: uuid.UUID, query: str, top_k: int, min_score: float = 0.0) -> list[SearchHit]:
     query_vector = get_llm().embed([query])[0]
     distance = Chunk.embedding.cosine_distance(query_vector)
-    rows = db.execute(
+    stmt = (
         select(Chunk, Document.filename, distance.label("distance"))
         .join(Document, Document.id == Chunk.document_id)
         .where(Chunk.kb_id == kb_id)
         .order_by(distance)
         .limit(top_k)
-    ).all()
+    )
+    if min_score > 0:
+        stmt = stmt.where(distance <= 1 - min_score)  # score = 1 - distance
+    rows = db.execute(stmt).all()
     return [
         SearchHit(
             chunk_id=chunk.id,

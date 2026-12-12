@@ -1,28 +1,31 @@
 import { createBrowserRouter, Navigate } from "react-router";
 
 import { AppLayout } from "./components/layout/AppLayout";
-import { ChatTab } from "./features/chat/ChatTab";
-import { DocumentsTab } from "./features/documents/DocumentsTab";
-import { SearchTab } from "./features/search/SearchTab";
-import { HomePage } from "./pages/HomePage";
-import { KnowledgeBasePage } from "./pages/KnowledgeBasePage";
+import { DatasetLayout } from "./components/layout/DatasetLayout";
+import { ChatPage } from "./pages/ChatPage";
+import { ChunkPage } from "./pages/ChunkPage";
+import { DatasetsPage } from "./pages/DatasetsPage";
+import { FilesPage } from "./pages/FilesPage";
+import { TestingPage } from "./pages/TestingPage";
 
 export const router = createBrowserRouter([
   {
-    path: "/",
     element: <AppLayout />,
     children: [
-      { index: true, element: <HomePage /> },
+      { index: true, element: <Navigate to="/datasets" replace /> },
+      { path: "datasets", element: <DatasetsPage /> },
       {
-        path: "kb/:kbId",
-        element: <KnowledgeBasePage />,
+        path: "datasets/:kbId",
+        element: <DatasetLayout />,
         children: [
-          { index: true, element: <Navigate to="documents" replace /> },
-          { path: "documents", element: <DocumentsTab /> },
-          { path: "chat", element: <ChatTab /> },
-          { path: "search", element: <SearchTab /> },
+          { index: true, element: <FilesPage /> },
+          { path: "testing", element: <TestingPage /> },
         ],
       },
+      { path: "datasets/:kbId/documents/:docId", element: <ChunkPage /> },
+      { path: "chat", element: <ChatPage /> },
+      { path: "chat/:kbId", element: <ChatPage /> },
+      { path: "*", element: <Navigate to="/datasets" replace /> },
     ],
   },
 ]);

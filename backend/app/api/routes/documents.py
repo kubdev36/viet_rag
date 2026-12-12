@@ -1,6 +1,7 @@
 from pathlib import Path
+from urllib.parse import quote
 
-from fastapi import APIRouter, BackgroundTasks, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, File, HTTPException, Response, UploadFile, status
 from sqlalchemy import select
 
 from app.api.deps import DbSession, DocumentDep, KnowledgeBaseDep
@@ -11,6 +12,13 @@ from app.services import ingestion
 from app.storage import get_storage, object_key
 
 router = APIRouter(tags=["documents"])
+
+_MEDIA_TYPES = {
+    ".pdf": "application/pdf",
+    ".txt": "text/plain; charset=utf-8",
+    ".md": "text/plain; charset=utf-8",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+}
 
 
 @router.get("/knowledge-bases/{kb_id}/documents", response_model=list[DocumentRead])
@@ -64,6 +72,17 @@ def delete_document(doc: DocumentDep, db: DbSession) -> None:
     get_storage().delete(object_key(doc))
     db.delete(doc)
     db.commit()
+
+
+@router.get("/documents/{doc_id}/file", response_class=Response)
+def download_document(doc: DocumentDep) -> Response:
+    """File gốc, hiển thị ngay trong trình duyệt nếu được (PDF, văn bản) để xem trước."""
+    media_type = _MEDIA_TYPES.get(Path(doc.filename).suffix.lower(), "application/octet-stream")
+    return Response(
+        content=get_storage().load(object_key(doc)),
+        media_type=media_type,
+        headers={"Content-Disposition": f"inline; filename*=UTF-8''{quote(doc.filename)}"},
+    )
 
 
 @router.get("/documents/{doc_id}/chunks", response_model=list[ChunkRead])

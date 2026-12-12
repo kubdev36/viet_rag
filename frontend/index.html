@@ -1,9 +1,16 @@
 <!doctype html>
-<html lang="vi">
+<html lang="vi" class="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>VietRAG</title>
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <title>RAG Studio</title>
+    <script>
+      // Áp theme trước khi vẽ để tránh nháy màu.
+      try {
+        if (localStorage.getItem("rag-studio-theme") === "light") document.documentElement.classList.remove("dark");
+      } catch {}
+    </script>
   </head>
   <body>
     <div id="root"></div>
