@@ -11,6 +11,8 @@ class QueryRequest(BaseModel):
     min_score: float = Field(default=0.0, ge=0.0, le=1.0)
     # Cách tìm; bỏ trống = theo cấu hình máy chủ (mặc định "hybrid").
     mode: Literal["vector", "keyword", "hybrid"] | None = None
+    # Chấm lại ứng viên bằng cross-encoder; bỏ trống = bật nếu máy chủ có cấu hình RERANK_URL.
+    rerank: bool | None = None
 
 
 class MultiQueryRequest(QueryRequest):
@@ -30,6 +32,8 @@ class SearchHit(BaseModel):
     score: float
     # Điểm BM25 (không giới hạn trên); None khi chunk không chứa từ nào của câu hỏi hoặc chế độ "vector".
     keyword_score: float | None = None
+    # Điểm của cross-encoder (0–1); None khi không rerank. Khi có, kết quả được xếp theo điểm này.
+    rerank_score: float | None = None
     # Vị trí trong văn bản pháp luật, ví dụ "Điều 120, Khoản 2–3"; None với tài liệu thường.
     location: str | None = None
     heading: str | None = None

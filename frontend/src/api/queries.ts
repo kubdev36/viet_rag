@@ -82,8 +82,8 @@ export function useChunks(docId: string) {
 
 export function useSearch(kbId: string) {
   return useMutation({
-    mutationFn: (v: { query: string; topK: number; minScore: number; mode: SearchMode }) =>
-      api.search(kbId, v.query, v.topK, v.minScore, v.mode),
+    mutationFn: (v: { query: string; topK: number; minScore: number; mode: SearchMode; rerank: boolean }) =>
+      api.search(kbId, v.query, v.topK, v.minScore, v.mode, v.rerank),
   });
 }
 

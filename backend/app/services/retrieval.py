@@ -9,8 +9,12 @@ Ba chế độ:
 
 Ở mọi chế độ, SearchHit.score là độ tương đồng cosine, nên ngưỡng min_score luôn có cùng một nghĩa;
 thứ tự kết quả mới phụ thuộc chế độ.
+
+Rerank (nếu có cấu hình RERANK_URL): khoảng 20 ứng viên đầu, sau khi bỏ trùng, được cross-encoder chấm
+lại (app/llm/rerank.py) và xếp theo điểm đó. Dịch vụ rerank lỗi thì giữ thứ tự cũ thay vì báo lỗi.
 """
 
+import logging
 import uuid
 from collections.abc import Sequence
 from typing import Literal
@@ -21,9 +25,13 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.llm import get_llm
+from app.llm.rerank import RerankUnavailable, get_reranker
 from app.models import Chunk, Document, KnowledgeBase
 from app.rag import keywords, legal
+from app.rag.chunking import search_text
 from app.schemas.retrieval import SearchHit
+
+log = logging.getLogger(__name__)
 
 SearchMode = Literal["vector", "keyword", "hybrid"]
 
@@ -150,10 +158,17 @@ def search(
     kb_ids: Sequence[uuid.UUID] | None = None,
     min_score: float = 0.0,
     mode: SearchMode | None = None,
+    rerank: bool | None = None,
 ) -> list[SearchHit]:
-    """kb_ids = None: tìm trong mọi bộ tài liệu. mode = None: theo settings.search_mode."""
+    """kb_ids = None: tìm trong mọi bộ tài liệu. mode = None: theo settings.search_mode.
+
+    rerank = None: rerank nếu máy chủ có cấu hình; False: tắt; True mà không có cấu hình thì bỏ qua.
+    """
     mode = mode or settings.search_mode
-    pool = max(_MIN_POOL, top_k * _OVERFETCH)
+    reranker = get_reranker() if rerank is not False else None
+    # Số kết quả lấy trước khi cắt còn top_k: nhiều hơn khi rerank, để cross-encoder có đủ ứng viên.
+    n_candidates = max(top_k, settings.rerank_candidates) if reranker else top_k
+    pool = max(_MIN_POOL, top_k * _OVERFETCH, n_candidates)
     query_vector = get_llm().embed([query])[0]
 
     by_vector = _vector_ranking(db, query_vector, pool, kb_ids) if mode != "keyword" else {}
@@ -183,6 +198,7 @@ def search(
     by_id = {chunk.id: (chunk, filename, kb_name) for chunk, filename, kb_name in rows}
 
     hits: list[SearchHit] = []
+    texts: list[str] = []  # văn bản gửi cho reranker: có tiêu đề ngữ cảnh như khi tạo embedding
     seen: set[str] = set()
     for cid in order:
         if cid not in by_id:
@@ -210,6 +226,17 @@ def search(
                 heading=chunk.heading,
             )
         )
-        if len(hits) == top_k:
+        texts.append(search_text(chunk.content, chunk.meta))
+        if len(hits) == n_candidates:
             break
-    return hits
+
+    if reranker and hits:
+        try:
+            scores = reranker.rerank(query, texts)
+        except RerankUnavailable as e:
+            log.warning("Bỏ qua rerank: %s", e)
+        else:
+            for hit, score in zip(hits, scores, strict=True):
+                hit.rerank_score = round(score, 4)
+            hits.sort(key=lambda h: h.rerank_score, reverse=True)  # sort ổn định: hoà điểm giữ thứ tự cũ
+    return hits[:top_k]

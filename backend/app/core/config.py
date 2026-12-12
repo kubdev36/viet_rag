@@ -51,6 +51,19 @@ class Settings(BaseSettings):
     # Trọng số của danh sách BM25 khi gộp với danh sách vector (trọng số 1). Chọn bằng bộ đánh giá.
     hybrid_keyword_weight: float = 1.0
 
+    # Rerank: chấm lại các ứng viên bằng cross-encoder qua API /v1/rerank (app/llm/rerank.py).
+    # Bỏ trống RERANK_URL để tắt.
+    rerank_url: str | None = None
+    rerank_model: str = "bge-reranker-v2-m3"
+    # Số ứng viên (sau khi gộp và bỏ trùng) gửi đi chấm lại. Nhiều hơn thì dễ có đáp án hơn nhưng chậm hơn.
+    rerank_candidates: int = 20
+    rerank_timeout_seconds: float = 60.0
+    # llama.cpp trả logit thô; Jina/Cohere trả sẵn điểm 0–1 thì đặt False.
+    rerank_scores_are_logits: bool = True
+    # Khi hỏi đáp: đoạn có điểm rerank (0–1) thấp hơn ngưỡng bị bỏ; không còn đoạn nào thì trả lời
+    # "không tìm thấy" mà không gọi LLM. 0 = không lọc. Chọn bằng bộ đánh giá (câu không có đáp án).
+    rerank_min_score: float = 0.05
+
     # Worker xử lý tài liệu (app/worker.py)
     worker_poll_seconds: float = 1.0
     # Quá thời gian này không thấy heartbeat thì coi như worker đã chết, trả việc lại hàng đợi.

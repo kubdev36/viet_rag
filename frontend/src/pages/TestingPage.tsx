@@ -12,6 +12,11 @@ import { useKbId } from "../hooks/useKbId";
 import { errorMessage } from "../lib/utils";
 import { Highlight } from "./Highlight";
 
+const RERANK: { value: "on" | "off"; label: string }[] = [
+  { value: "on", label: "Bật" },
+  { value: "off", label: "Tắt" },
+];
+
 const MODES: { value: SearchMode; label: string; hint: string }[] = [
   {
     value: "hybrid",
@@ -32,6 +37,7 @@ export function TestingPage() {
   const [minScore, setMinScore] = useState(0.2);
   const [topK, setTopK] = useState(8);
   const [mode, setMode] = useState<SearchMode>("hybrid");
+  const [rerank, setRerank] = useState<"on" | "off">("on");
   const [query, setQuery] = useState("");
   const [askedQuery, setAskedQuery] = useState("");
 
@@ -40,7 +46,7 @@ export function TestingPage() {
     const q = query.trim();
     if (!q || search.isPending) return;
     setAskedQuery(q);
-    search.mutate({ query: q, topK, minScore, mode });
+    search.mutate({ query: q, topK, minScore, mode, rerank: rerank === "on" });
   };
 
   return (
@@ -59,6 +65,15 @@ export function TestingPage() {
             <p className="flex gap-2 text-xs text-fg-subtle">
               <Info className="mt-0.5 size-3.5 shrink-0" />
               {MODES.find((m) => m.value === mode)?.hint}
+            </p>
+          </div>
+          <div className="space-y-2">
+            <span className="text-sm">Rerank</span>
+            <Segmented value={rerank} onChange={setRerank} options={RERANK} aria-label="Rerank" />
+            <p className="flex gap-2 text-xs text-fg-subtle">
+              <Info className="mt-0.5 size-3.5 shrink-0" />
+              Chấm lại khoảng 20 ứng viên đầu bằng cross-encoder (bge-reranker-v2-m3), đọc câu hỏi và đoạn văn
+              cùng lúc. Chính xác hơn nhưng chậm hơn. Hỏi đáp có dùng.
             </p>
           </div>
           <Slider
@@ -126,6 +141,14 @@ export function TestingPage() {
           {search.data?.map((hit) => (
             <article key={hit.chunk_id} className="rounded-xl border border-line bg-card p-4">
               <p className="mb-2 flex flex-wrap gap-x-3 text-xs text-fg-subtle italic">
+                {hit.rerank_score != null && (
+                  <span>
+                    Rerank{" "}
+                    <span className="font-medium text-accent not-italic tabular-nums">
+                      {(hit.rerank_score * 100).toFixed(1)}%
+                    </span>
+                  </span>
+                )}
                 <span>
                   Độ tương đồng vector{" "}
                   <span className="font-medium text-accent not-italic tabular-nums">

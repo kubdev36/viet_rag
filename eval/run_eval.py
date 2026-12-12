@@ -58,6 +58,7 @@ def main() -> int:
     p.add_argument("--k", type=int, default=5)
     p.add_argument("--api", default="http://localhost:8000")
     p.add_argument("--mode", choices=["vector", "keyword", "hybrid"], help="bỏ trống = theo cấu hình máy chủ")
+    p.add_argument("--rerank", choices=["on", "off"], help="bật/tắt rerank; bỏ trống = theo cấu hình máy chủ")
     p.add_argument("--label", default="", help="tên cấu hình, ví dụ 'vector-only' hoặc 'hybrid+rerank'")
     args = p.parse_args()
 
@@ -71,12 +72,17 @@ def main() -> int:
     details: list[dict] = []
     negatives: list[dict] = []
     started = time.perf_counter()
-    with httpx.Client(base_url=args.api, timeout=120) as client:
+    rerank = {"on": True, "off": False}.get(args.rerank)
+    with httpx.Client(base_url=args.api, timeout=300) as client:
         for item in items:
-            r = client.post(url, json={"query": item["question"], "top_k": args.k, "mode": args.mode})
+            r = client.post(
+                url,
+                json={"query": item["question"], "top_k": args.k, "mode": args.mode, "rerank": rerank},
+            )
             r.raise_for_status()
             results = r.json()
-            top = results[0]["score"] if results else 0.0
+            # Có rerank thì điểm đáng tin để đặt ngưỡng là điểm rerank, không phải cosine.
+            top = (results[0].get("rerank_score") or results[0]["score"]) if results else 0.0
             if item.get("expected_doc") is None:
                 negatives.append({"question": item["question"], "top_score": top})
                 print(f"∅ [{top:.3f}] {item['question']}")
@@ -122,6 +128,7 @@ def main() -> int:
             {
                 "label": args.label,
                 "mode": args.mode,
+                "rerank": args.rerank,
                 "questions": Path(args.questions).name,
                 "kb": args.kb,
                 "k": args.k,

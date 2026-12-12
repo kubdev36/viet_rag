@@ -26,7 +26,13 @@ def _check_kb_ids(db: DbSession, kb_ids: list[uuid.UUID] | None) -> list[uuid.UU
 def search_many(body: MultiQueryRequest, db: DbSession) -> list[SearchHit]:
     kb_ids = _check_kb_ids(db, body.kb_ids)
     return retrieval.search(
-        db, body.query, body.top_k, kb_ids=kb_ids, min_score=body.min_score, mode=body.mode
+        db,
+        body.query,
+        body.top_k,
+        kb_ids=kb_ids,
+        min_score=body.min_score,
+        mode=body.mode,
+        rerank=body.rerank,
     )
 
 
@@ -39,7 +45,13 @@ def ask_many(body: MultiQueryRequest, db: DbSession) -> ChatResponse:
 @router.post("/knowledge-bases/{kb_id}/search", response_model=list[SearchHit])
 def search(kb: KnowledgeBaseDep, body: QueryRequest, db: DbSession) -> list[SearchHit]:
     return retrieval.search(
-        db, body.query, body.top_k, kb_ids=[kb.id], min_score=body.min_score, mode=body.mode
+        db,
+        body.query,
+        body.top_k,
+        kb_ids=[kb.id],
+        min_score=body.min_score,
+        mode=body.mode,
+        rerank=body.rerank,
     )
 
 

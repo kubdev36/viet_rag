@@ -18,7 +18,8 @@ The design is inspired by [RAGFlow](https://github.com/infiniflow/ragflow). All 
 - **Durable job queue in PostgreSQL.** Workers claim jobs with `SELECT … FOR UPDATE SKIP LOCKED`, keep a heartbeat lease, retry transient failures with backoff, and hand jobs back on shutdown. If a worker crashes mid-job, the job is reclaimed and finished. You can run several workers in parallel.
 - **Chunk viewer.** See the original file side by side with the chunks produced from it.
 - **Hybrid search.** BM25 on Vietnamese text (pyvi word segmentation), scored in a single SQL query over a PostgreSQL GIN index. It is fused with vector search by Reciprocal Rank Fusion. Keyword search catches exact terms that embeddings miss, such as article numbers.
-- **Retrieval testing.** Switch between hybrid, vector and keyword search, tune the similarity threshold and top-k, then see which chunks a query retrieves, with vector and BM25 scores and highlighted terms.
+- **Reranking.** The top 20 candidates are re-scored by a cross-encoder (`bge-reranker-v2-m3`) that reads the question and passage together. Its score also decides when to answer "not found" without calling the LLM, since plain similarity cannot tell unanswerable questions apart.
+- **Retrieval testing.** Switch between hybrid, vector and keyword search, turn reranking on or off, tune the similarity threshold and top-k, then see which chunks a query retrieves, with rerank, vector and BM25 scores and highlighted terms.
 - **Cited chat.** Ask across all datasets at once, or narrow it down to one. Answers are grounded in the retrieved chunks, and each `[n]` citation shows its source passage and dataset on hover. Identical chunks from files uploaded to several datasets are deduplicated.
 - **Evaluation.** A script measures `hit@k` and `MRR` on a question set, so retrieval changes are judged by numbers.
 
@@ -29,13 +30,13 @@ The design is inspired by [RAGFlow](https://github.com/infiniflow/ragflow). All 
 | Backend | Python 3.12 · FastAPI · SQLAlchemy 2 · Alembic · Pydantic v2 · uv · ruff · pytest |
 | Database | PostgreSQL 17 + pgvector (HNSW index, cosine distance) + full-text GIN index for BM25 |
 | File storage | S3-compatible object storage (SeaweedFS in Docker; also works with MinIO, AWS S3, R2) via boto3, or local disk |
-| AI (local) | Ollama · `bge-m3` (1024-dim embeddings) · `qwen2.5:7b` (answers) · pyvi (Vietnamese word segmentation) |
+| AI (local) | Ollama · `bge-m3` (1024-dim embeddings) · `qwen2.5:7b` (answers) · `bge-reranker-v2-m3` (GGUF, llama.cpp server) · pyvi (Vietnamese word segmentation) |
 | Frontend | React 19 · TypeScript · Vite · TanStack Query · React Router · Tailwind CSS v4 · lucide-react |
-| Infrastructure | Docker Compose (db, seaweedfs, backend, worker, frontend/nginx) · GitHub Actions CI with a PostgreSQL service |
+| Infrastructure | Docker Compose (db, seaweedfs, backend, worker, reranker, frontend/nginx) · GitHub Actions CI with a PostgreSQL service |
 
 ## Run with Docker
 
-**Requirements:** Docker Desktop, [Ollama](https://ollama.com), and a GPU with about 6 GB of VRAM. It also runs on CPU, just slowly.
+**Requirements:** Docker Desktop, [Ollama](https://ollama.com), and an NVIDIA GPU with about 6 GB of VRAM that Docker can use. It also runs on CPU, just slowly.
 
 ```bash
 ollama pull bge-m3
@@ -48,6 +49,8 @@ docker compose up -d --build
 |---|---|
 | http://localhost:3000 | Web UI |
 | http://localhost:8000/docs | API docs (Swagger) |
+
+The `reranker` container downloads its model (~600 MB) on first start. It uses the GPU (about 0.3 s and 0.5 GB of VRAM for 20 passages). On CPU, reranking took about 35 s per question on the test machine. Without an NVIDIA GPU, either disable reranking with `RERANK_URL= docker compose up -d`, or set `RERANK_IMAGE=ghcr.io/ggml-org/llama.cpp:server` and remove the `deploy` block of the `reranker` service.
 
 To use a different model, set an environment variable, for example `LLM_MODEL=gemma3:4b docker compose up -d`.
 
@@ -73,7 +76,9 @@ Checks (the same ones CI runs):
 ```bash
 # Backend. The queue tests need a separate, disposable PostgreSQL database (all data in it is wiped):
 docker compose exec db createdb -U vietrag vietrag_test
-docker compose run --rm -v ./backend:/app \n  -e TEST_DATABASE_URL=postgresql+psycopg://vietrag:vietrag@db:5432/vietrag_test \n  backend sh -c "ruff check . && ruff format --check . && pytest -q"
+docker compose run --rm -v ./backend:/app \
+  -e TEST_DATABASE_URL=postgresql+psycopg://vietrag:vietrag@db:5432/vietrag_test \
+  backend sh -c "ruff check . && ruff format --check . && pytest -q"
 
 # Frontend
 cd frontend && npm run lint && npm run build
@@ -102,14 +107,35 @@ Each answerable question names the file and an exact phrase from the passage tha
 # Upload the three PDFs, wait until they are processed, then:
 docker compose exec backend python /eval/run_eval.py --questions /eval/legal-v1.jsonl --mode hybrid --label hybrid
 docker compose exec backend python /eval/run_eval.py --questions /eval/legal-v1-hard.jsonl --mode hybrid --label hybrid
-# --mode vector | keyword | hybrid; add --kb <dataset_id> to search a single dataset
+# --mode vector | keyword | hybrid; --rerank on | off; add --kb <dataset_id> to search a single dataset
 ```
 
-The script prints `hit@1`, `hit@3`, `hit@k` and `MRR`, overall and per group. For unanswerable questions it reports the top similarity score instead. Per-question ranks are saved to `eval/results/`.
+The script prints `hit@1`, `hit@3`, `hit@k` and `MRR`, overall and per group. For unanswerable questions it reports the top score instead (the rerank score when reranking is on). Per-question ranks are saved to `eval/results/`.
 
 ### Results (top 5, searching all datasets)
 
-**With structure-aware chunking (week 5, current):**
+**Progress, one change per week:**
+
+| Stage | legal-v1 hit@1 | hit@5 | MRR | hard hit@1 | hit@5 | MRR | hard: article hit@5 | hard: everyday hit@5 |
+|---|---|---|---|---|---|---|---|---|
+| Week 3: vector search, fixed-size chunks | 64.9% | 98.2% | 0.787 | 26.1% | 56.5% | 0.393 | 16.7% | 58.3% |
+| Week 4: + BM25, hybrid fusion | 71.9% | 96.5% | 0.818 | 30.4% | 56.5% | 0.406 | 50.0% | 41.7% |
+| Week 5: + structure-aware chunks | 73.7% | **100%** | 0.837 | 60.9% | 73.9% | 0.667 | **100%** | 50.0% |
+| **Week 6: + reranking**, default | **93.0%** | **100%** | **0.954** | **78.3%** | **95.7%** | **0.849** | **100%** | **91.7%** |
+| Week 6, vector search + reranking | **93.0%** | **100%** | **0.954** | 60.9% | 78.3% | 0.670 | 33.3% | **91.7%** |
+
+**Reranking (week 6).** The 20 best candidates from hybrid search are re-scored by `bge-reranker-v2-m3`, a cross-encoder that reads the question and the passage together.
+- **Question by question vs week 5 (hybrid):** on `legal-v1`, 13 questions moved up and 1 moved down (sign test p ≈ 0.002); 11 reached first place and none lost it. On `legal-v1-hard`, 7 up and 1 down (p ≈ 0.07). On both sets, the one question that moved down stayed in the top 5.
+- **Everyday wording gains most:** hit@5 rises from 50% to 91.7%. Embedding similarity mostly measures "same topic"; the cross-encoder judges whether the passage answers the question.
+- **Hybrid still matters.** With vector candidates instead of hybrid ones, reranking cannot recover article lookups (33% vs 100%): the right article is often not among the 20 candidates. A reranker can only reorder what retrieval found.
+- **Unanswerable questions can now be detected.** Their top rerank score is 0.001–0.038, against an average of 0.67 for answerable questions. Without reranking the two ranges overlap (top cosine 0.41–0.51 vs at least 0.48). Chat answers "not found" without calling the LLM when no passage scores at least `RERANK_MIN_SCORE` (default 0.05).
+  - On these sets, 0.05 rejects all 5 unanswerable questions, but also 3 of the 80 answerable ones (all everyday wording, answer at rank 2–3, score 0.008–0.023; the next lowest is 0.154).
+  - The threshold was chosen on the same 5 questions it is measured on. Treat it as a starting point until the larger question set (week 9) has more unanswerable questions.
+- **Number of candidates.** The hard set was measured with 10, 20 and 40 candidates: hit@5 = 78.3%, 95.7% and 95.7%, at about 1.1, 1.6 and 2.0 s per question. `legal-v1` gives the same result for all three. The default is 20 (`RERANK_CANDIDATES`).
+- **Cost:** about 1 s more per question (0.4 s → 1.4–1.8 s in the eval, including embedding), and about 0.5 GB of VRAM.
+- **Labelling error found by the reranker.** One "unanswerable" question ("how many days of annual leave?") is in fact answered by the sample employee handbook in another dataset, which the evaluation also searches. The reranker gave it 0.90. It was replaced with a question that no document answers. This affects only the unanswerable-question statistics.
+
+**With structure-aware chunking (week 5):**
 
 | Configuration | legal-v1 hit@1 | hit@5 | MRR | hard hit@1 | hit@5 | MRR | hard: article hit@5 | hard: everyday hit@5 |
 |---|---|---|---|---|---|---|---|---|
@@ -125,7 +151,7 @@ The script prints `hit@1`, `hit@3`, `hit@k` and `MRR`, overall and per group. Fo
 | Keyword only (BM25, pyvi words) | 59.6% | 82.5% | 0.694 | **39.1%** | 56.5% | **0.457** | **66.7%** | 33.3% |
 | **Hybrid (RRF, k = 20)** | **71.9%** | 96.5% | **0.818** | 30.4% | 56.5% | 0.406 | 50.0% | 41.7% |
 
-**Candidate recall (hit@20).** A reranker (next step) re-scores about 20 candidates, so this is the ceiling it can reach.
+**Candidate recall (hit@20).** The reranker re-scores 20 candidates, so this is the ceiling it can reach. These hit@20 runs ask for 20 results, so each list fetches 80 candidates before fusion, while reranking with top 5 fetches 20 per list. The fused order differs a little, which is why week 6 reaches 95.7% hit@5 on the hard set, above the 91.3% shown here.
 
 | hit@20 | Vector, week 4 | Hybrid, week 4 | Vector, week 5 | Hybrid, week 5 |
 |---|---|---|---|---|
@@ -163,9 +189,8 @@ What the numbers show (week 5, structure-aware chunks):
 - **Article lookups are solved on this set.** Chunks now carry the article number, and a query containing "Điều N" adds a ranking of that article's chunks to the fusion. All 6 article questions are in the top 5 and 5 are first, including "Điều 177", which exists in two different laws.
 - **The hard set gains clearly.** Hybrid hit@1 doubles from 30.4% to 60.9%, with 8 questions improving and 1 getting worse.
 - **On `legal-v1`, vector now beats hybrid at hit@1** (84.2% vs 73.7%). BM25 still pulls a few correctly-ranked answers down. Hybrid stays the default because it wins on the hard set and has the best hit@20 (91.3%), which is what a reranker needs.
-- **Everyday wording is still the weak spot** (50% hit@5 with hybrid). This and unanswerable questions are the targets of reranking (week 6).
+- **Everyday wording was still the weak spot** (50% hit@5 with hybrid), and unanswerable questions could not be filtered. Week 6 reranking addresses both (see above).
 - **Only 6 article questions.** Read the 100% with that in mind.
-- **Unanswerable questions still cannot be filtered by similarity:** their top score reaches 0.60, while some answerable questions score 0.48.
 
 **Caveats.**
 - The questions were written by the person building the system, after reading the passages. They lean towards facts that are easy to find, so `legal-v1` in particular is optimistic.

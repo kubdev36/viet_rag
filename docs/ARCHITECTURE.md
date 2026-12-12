@@ -18,6 +18,7 @@
 | `db` | 5433 | PostgreSQL 17 + pgvector |
 | `seaweedfs` | 8333 | Kho file tương thích S3, chứa file gốc của tài liệu |
 | Ollama | 11434 | Chạy trực tiếp trên Windows để dùng GPU; backend gọi qua `host.docker.internal` |
+| `reranker` | 8081 | llama.cpp server chạy `bge-reranker-v2-m3` (GGUF Q8_0) trên GPU, API `/v1/rerank` |
 
 ## Các lớp trong backend
 
@@ -80,10 +81,12 @@ Các trường hợp trên đều có kiểm thử chạy trên PostgreSQL thậ
    - **Từ khóa:** tách từ câu hỏi bằng pyvi và bỏ từ để hỏi ("gì", "bao nhiêu"…), rồi chấm BM25 trong một câu SQL. Chỉ mục GIN tìm ra các chunk chứa ít nhất một từ của câu hỏi. Số lần xuất hiện của mỗi từ lấy từ vị trí lưu trong `tsvector`. N, df và độ dài trung bình tính trên đúng các bộ tài liệu đang tìm.
    - **Theo số điều:** nếu câu hỏi có "Điều N", thêm danh sách thứ ba gồm các chunk có `meta.article = N`, xếp theo cosine. Nhờ vậy "Điều 177" tìm đúng điều 177 thay vì những đoạn chỉ nhắc tới nó.
    - **Gộp** các danh sách bằng Reciprocal Rank Fusion (k = 20).
+   - **Rerank:** bỏ chunk trùng nội dung, lấy 20 ứng viên đầu, gửi cặp (câu hỏi, tiêu đề ngữ cảnh + nội dung) cho cross-encoder (`app/llm/rerank.py`), xếp lại theo điểm 0–1 (logit qua sigmoid) rồi cắt còn top-k. Dịch vụ rerank lỗi thì giữ thứ tự sau khi gộp và ghi cảnh báo, không làm hỏng câu trả lời.
 
    Điểm hiển thị luôn là độ tương đồng cosine, kể cả chunk chỉ đến từ nhánh từ khóa, nên ngưỡng `min_score` có cùng nghĩa ở mọi chế độ. Phạm vi tìm: một bộ tài liệu (`/knowledge-bases/{id}/chat`) hoặc nhiều/tất cả (`POST /api/chat` với `kb_ids`, bỏ trống = tất cả). Chunk trùng nội dung (cùng tệp tải vào nhiều bộ) chỉ giữ bản điểm cao nhất.
-2. Ghép các chunk thành ngữ cảnh đánh số `[1]…[k]` và gửi cho LLM, với prompt hệ thống bắt buộc trích dẫn.
-3. Tách các số `[n]` trong câu trả lời để đánh dấu nguồn nào đã được trích dẫn.
+2. Nếu không đoạn nào có điểm rerank ≥ `RERANK_MIN_SCORE` (mặc định 0,05), trả lời "không tìm thấy" mà không gọi LLM.
+3. Ghép các chunk thành ngữ cảnh đánh số `[1]…[k]` và gửi cho LLM, với prompt hệ thống bắt buộc trích dẫn.
+4. Tách các số `[n]` trong câu trả lời để đánh dấu nguồn nào đã được trích dẫn.
 
 ## Quyết định kỹ thuật
 
@@ -96,6 +99,9 @@ Các trường hợp trên đều có kiểm thử chạy trên PostgreSQL thậ
 | Heartbeat ở luồng riêng thay vì báo sau mỗi lô | Một lô embedding chạy CPU có thể mất ~60 giây; tách heartbeat ra thì lease ngắn vẫn an toàn | Thêm một connection DB cho mỗi việc đang chạy |
 | BM25 tự viết trong PostgreSQL thay vì Elasticsearch/OpenSearch hay extension | Không thêm dịch vụ; chỉ mục từ khóa nằm cùng transaction với chunk; `ts_rank` có sẵn không phải BM25 | Tính df trên tập ứng viên mỗi lần hỏi: ổn ở hàng chục nghìn chunk, lớn hơn thì cần bảng thống kê riêng |
 | Tách từ bằng pyvi, lưu `tsvector` tự dựng (từ ghép nối bằng `_`) | Bộ phân tích của PostgreSQL không biết từ ghép tiếng Việt và sẽ cắt "doanh_nghiệp" ở dấu `_`. Khi đo, tách theo từ ghép tốt hơn theo âm tiết | Image backend nặng thêm ~300 MB (scikit-learn); đổi cách tách thì chạy `python -m app.reindex_keywords` |
+| Rerank bằng cross-encoder sau tìm kiếm lai | Embedding đo "cùng chủ đề", cross-encoder đọc cả câu hỏi lẫn đoạn văn nên đo "có trả lời không". Bộ khó: hit@1 60,9% → 78,3%, câu đời thường hit@5 50% → 91,7%; điểm rerank tách được câu không có đáp án | Thêm ~1 s mỗi câu hỏi và một dịch vụ; chỉ xếp lại được những gì tìm kiếm đã lấy ra |
+| llama.cpp server (GGUF) cho reranker, chạy GPU | Ollama chưa có API rerank. Bản Q8_0 chỉ ~0,5 GB VRAM, chạy cạnh qwen2.5:7b trên GPU 6 GB. API `/v1/rerank` cùng dạng với Jina/Cohere | Trên CPU của máy thử: ~35 s cho 20 đoạn, không dùng được; cần GPU NVIDIA mà Docker truy cập được |
+| Ngưỡng "không tìm thấy" theo điểm rerank thay vì cosine | Câu không có đáp án vẫn có cosine 0,41–0,51, trùng với câu có đáp án; điểm rerank của chúng ≤ 0,04 | Ngưỡng 0,05 chọn trên 5 câu; chặn nhầm 3/80 câu có đáp án diễn đạt đời thường |
 | RRF thay vì cộng điểm có trọng số | Điểm cosine và BM25 khác thang đo; RRF chỉ dùng thứ hạng nên không cần chuẩn hoá | Bỏ qua khoảng cách điểm: hạng 1 suýt soát và hạng 1 vượt trội được tính như nhau |
 | Chia chunk theo ký tự (tài liệu thường) | Đơn giản, không phụ thuộc tokenizer | Không khớp chính xác với giới hạn token của model |
 | Chia văn bản pháp luật theo Điều/Khoản, tiêu đề ngữ cảnh chỉ dùng để embed | Mỗi chunk nằm trọn trong một điều nên trích dẫn được "Điều X, Khoản Y"; tiêu đề giúp embedding biết đoạn thuộc luật nào, điều nào. Đo trên bộ khó: hit@1 30,4% → 60,9% | Nhận diện dựa trên quy tắc và cỡ chữ của PDF; văn bản trình bày lạ có thể cần thêm quy tắc. Đổi cách chia phải nạp lại tài liệu |

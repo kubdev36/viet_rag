@@ -1,11 +1,15 @@
 """Tìm kiếm trên một, nhiều hoặc tất cả bộ tài liệu (PostgreSQL thật, xem tests/conftest.py)."""
 
+import json
+
+import httpx
 import pytest
 
 from app.core.config import settings
+from app.llm.rerank import HttpReranker, RerankUnavailable
 from app.models import Chunk, Document, KnowledgeBase
 from app.rag import keywords
-from app.services import retrieval
+from app.services import chat, retrieval
 
 DIM = settings.embed_dim
 
@@ -135,3 +139,108 @@ def test_keyword_search_respects_dataset_filter(db, laws, kbs):
 
 def test_min_score_applies_to_keyword_matches_too(db, laws):
     assert retrieval.search(db, "góp vốn", top_k=3, mode="keyword", min_score=0.5) == []
+
+
+# --- Rerank -----------------------------------------------------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+def no_reranker(monkeypatch):
+    """Mặc định không rerank, kể cả khi máy chạy kiểm thử có cấu hình RERANK_URL."""
+    monkeypatch.setattr(retrieval, "get_reranker", lambda: None)
+
+
+class KeywordReranker:
+    """Điểm cao cho đoạn chứa từ "góp vốn"; ghi lại văn bản nhận được."""
+
+    def __init__(self):
+        self.seen: list[str] = []
+
+    def rerank(self, query, documents):
+        self.seen = documents
+        return [0.9 if "góp vốn" in d else 0.1 for d in documents]
+
+
+class BrokenReranker:
+    def rerank(self, query, documents):
+        raise RerankUnavailable("tắt")
+
+
+def test_rerank_reorders_candidates_and_reports_scores(db, laws, monkeypatch):
+    reranker = KeywordReranker()
+    monkeypatch.setattr(retrieval, "get_reranker", lambda: reranker)
+    hits = retrieval.search(db, "thời hạn", top_k=2, mode="vector")
+    # Vector xếp "góp vốn" cuối cùng; rerank đưa nó lên đầu dù top_k = 2 (ứng viên lấy dư rồi mới cắt).
+    assert hits[0].content.startswith("Thành viên phải góp vốn")
+    assert [h.rerank_score for h in hits] == [0.9, 0.1]
+    assert len(reranker.seen) == 3
+
+
+def test_rerank_sees_contextual_heading(db, laws, monkeypatch):
+    chunk = db.query(Chunk).filter(Chunk.content.startswith("Thành viên")).one()
+    chunk.meta = {"heading": "Luật Doanh nghiệp › Điều 47", "article": "47"}
+    db.commit()
+    reranker = KeywordReranker()
+    monkeypatch.setattr(retrieval, "get_reranker", lambda: reranker)
+    retrieval.search(db, "góp vốn", top_k=3)
+    assert "Luật Doanh nghiệp › Điều 47\nThành viên phải góp vốn trong thời hạn 90 ngày." in reranker.seen
+
+
+def test_rerank_failure_keeps_fused_order(db, laws, monkeypatch):
+    expected = [h.content for h in retrieval.search(db, "góp vốn", top_k=3)]
+    monkeypatch.setattr(retrieval, "get_reranker", lambda: BrokenReranker())
+    hits = retrieval.search(db, "góp vốn", top_k=3)
+    assert [h.content for h in hits] == expected
+    assert all(h.rerank_score is None for h in hits)
+
+
+def test_rerank_can_be_turned_off_per_request(db, laws, monkeypatch):
+    reranker = KeywordReranker()
+    monkeypatch.setattr(retrieval, "get_reranker", lambda: reranker)
+    hits = retrieval.search(db, "thời hạn", top_k=3, mode="vector", rerank=False)
+    assert hits[0].content.startswith("Thuế")
+    assert reranker.seen == []
+
+
+def test_chat_says_not_found_when_no_passage_passes_rerank_threshold(db, laws, monkeypatch):
+    class LowReranker:
+        def rerank(self, query, documents):
+            return [0.05] * len(documents)
+
+    class NoChat(FixedLLM):
+        def chat(self, messages):
+            raise AssertionError("không được gọi LLM khi không có đoạn nào liên quan")
+
+    monkeypatch.setattr(retrieval, "get_reranker", lambda: LowReranker())
+    monkeypatch.setattr(retrieval, "get_llm", lambda: NoChat())
+    monkeypatch.setattr(chat, "get_llm", lambda: NoChat())
+    monkeypatch.setattr(settings, "rerank_min_score", 0.2)
+    response = chat.answer(db, "giá vàng hôm nay?", top_k=3)
+    assert response.answer == chat.NOT_FOUND
+    assert response.sources and not any(s.cited for s in response.sources)
+
+
+def test_http_reranker_maps_logits_to_unit_scores_in_input_order():
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        assert body["documents"] == ["a", "b"]
+        # Dịch vụ trả kết quả đã sắp xếp theo điểm, không theo thứ tự gửi đi.
+        return httpx.Response(
+            200,
+            json={"results": [{"index": 1, "relevance_score": 2.0}, {"index": 0, "relevance_score": -2.0}]},
+        )
+
+    reranker = HttpReranker("http://rerank", "m", 5.0, scores_are_logits=True)
+    reranker._client = httpx.Client(base_url="http://rerank", transport=httpx.MockTransport(handler))
+    scores = reranker.rerank("q", ["a", "b"])
+    assert scores == [pytest.approx(0.1192, abs=1e-4), pytest.approx(0.8808, abs=1e-4)]
+
+
+def test_http_reranker_raises_unavailable_on_connection_error():
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused")
+
+    reranker = HttpReranker("http://rerank", "m", 5.0, scores_are_logits=True)
+    reranker._client = httpx.Client(base_url="http://rerank", transport=httpx.MockTransport(handler))
+    with pytest.raises(RerankUnavailable):
+        reranker.rerank("q", ["a"])

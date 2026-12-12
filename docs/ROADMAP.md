@@ -13,7 +13,7 @@ Thứ tự đã thống nhất: phần cốt lõi → bộ đánh giá → Agent
 | 3 | ✅ **Xong 12/12/2026.** **Bộ đánh giá v1:** 57 câu cơ bản (`eval/legal-v1.jsonl`) và 28 câu khó (`eval/legal-v1-hard.jsonl`: diễn đạt đời thường, hỏi theo số điều, dữ kiện dễ nhầm, câu không có đáp án) trên 3 văn bản luật; đo số liệu gốc với tìm kiếm chỉ dùng vector | Có số hit@5 và MRR gốc. ✅ Xem bảng cuối trang |
 | 4 | ✅ **Xong 12/12/2026.** **BM25 + tách từ tiếng Việt** (pyvi), tính BM25 ngay trong PostgreSQL, gộp với vector bằng RRF; chọn chế độ tìm trên trang kiểm thử | hit@5 tăng so với số gốc. ⚠️ hit@5 không tăng (bộ cơ bản −1 câu); hit@1 tăng nhưng chưa có ý nghĩa thống kê (lợi ròng 4 câu và 1 câu). Lợi ích rõ: hit@20 bộ khó 69,6% → 82,6%, làm nền cho rerank |
 | 5 | ✅ **Xong 12/12/2026.** Chunk theo cấu trúc **văn bản pháp luật** (Chương/Mục/Điều/Khoản/Điểm, lưu vào metadata JSONB), bỏ chú thích/số trang/dòng Công báo, tiêu đề ngữ cảnh khi embed, ưu tiên đúng điều khi câu hỏi có "Điều N". Hỏi–Đáp để sau | Trích dẫn hiển thị "Điều 25, Khoản 2". ✅ Bộ khó: hit@1 30,4% → 60,9%, hit@5 56,5% → 73,9% (8 câu lên hạng, 1 câu xuống, p ≈ 0,04) |
-| 6 | **Rerank** (ứng viên từ tìm kiếm lai) bằng `bge-reranker-v2-m3`; thử nghiệm các giá trị top-k | Bảng so sánh: vector / lai / lai + chunk theo Điều / + rerank; ngưỡng "không tìm thấy" theo điểm rerank |
+| 6 | ✅ **Xong 12/12/2026.** **Rerank** 20 ứng viên từ tìm kiếm lai bằng `bge-reranker-v2-m3` (GGUF, llama.cpp server trên GPU); thử 10/20/40 ứng viên; ngưỡng "không tìm thấy" theo điểm rerank (0,05) | Bảng so sánh: vector / lai / lai + chunk theo Điều / + rerank; ngưỡng "không tìm thấy" theo điểm rerank. ✅ Bộ khó: hit@1 60,9% → 78,3%, hit@5 73,9% → 95,7%; bộ cơ bản hit@1 73,7% → 93,0% (13 câu lên hạng, 1 xuống, p ≈ 0,002). Câu không có đáp án: điểm rerank ≤ 0,04 |
 | 7 | Xem/sửa chunk (sửa xong thì tạo lại embedding); trang kiểm thử tìm kiếm | Sửa được chunk sai qua giao diện |
 | 8 | ~~Frontend React + TypeScript~~ (đã làm sớm, 12/12/2026). Còn lại: hiển thị câu trả lời theo luồng (streaming), giữ lịch sử chat khi chuyển tab | Câu trả lời hiện dần từng chữ |
 | 9 | **Bộ đánh giá v2:** 100 câu; đo độ trung thực câu trả lời (dùng LLM chấm điểm); so sánh Ollama với Claude; CI trên GitHub Actions | README có bảng số liệu → **đưa vào CV** |
@@ -47,5 +47,10 @@ Canvas agent kéo-thả · knowledge compilation · bot đa kênh · nhiều lo�
 | 12/12/2026 | **Tuần 5:** chunk theo Điều · vector · `legal-v1-hard` | 60,9% | 0,433 | hit@1 = 30,4%. Hỏi theo số điều: 16,7% |
 | 12/12/2026 | **Tuần 5:** chunk theo Điều · keyword · `legal-v1` / `legal-v1-hard` | 84,2% / 65,2% | 0,699 / 0,523 | hit@1 = 61,4% / 43,5% |
 | 12/12/2026 | **Tuần 5:** chunk theo Điều · **hybrid** · `legal-v1` | **100%** | 0,837 | hit@1 = 73,7%. Thấp hơn vector ở hit@1: BM25 vẫn kéo tụt vài câu |
-| 12/12/2026 | **Tuần 5:** chunk theo Điều · **hybrid** · `legal-v1-hard` | **73,9%** | **0,667** | hit@1 = **60,9%**. Hỏi theo số điều: 100% (hit@1 83%); câu đời thường: 50,0%. hit@20 = 91,3% |
+| 12/12/2026 | **Tuần 5:** chunk theo Điều · **hybrid** · `legal-v1-hard` | 73,9% | 0,667 | hit@1 = 60,9%. Hỏi theo số điều: 100% (hit@1 83%); câu đời thường: 50,0%. hit@20 = 91,3% |
+| 12/12/2026 | **Tuần 6:** hybrid + **rerank** (20 ứng viên) · `legal-v1` | **100%** | **0,954** | hit@1 = **93,0%** (+19,3; 13 câu lên hạng, 1 xuống, p ≈ 0,002) |
+| 12/12/2026 | **Tuần 6:** hybrid + **rerank** (20 ứng viên) · `legal-v1-hard` | **95,7%** | **0,849** | hit@1 = **78,3%**. Hỏi theo số điều: 100%; câu đời thường: 50% → 91,7%. Câu không có đáp án: điểm rerank cao nhất ≤ 0,038 (cosine 0,41–0,51) |
+| 12/12/2026 | **Tuần 6:** vector + rerank · `legal-v1` / `legal-v1-hard` | 100% / 78,3% | 0,954 / 0,670 | Hỏi theo số điều chỉ 33%: rerank không cứu được nếu ứng viên không có đúng điều |
+| 12/12/2026 | **Tuần 6:** số ứng viên rerank 10 / 20 / 40 · `legal-v1-hard` | 78,3% / 95,7% / 95,7% | 0,728 / 0,849 / 0,838 | ~1,1 / 1,6 / 2,0 s mỗi câu → chọn 20 |
+
 

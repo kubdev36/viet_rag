@@ -50,10 +50,10 @@ export const api = {
   documentFileUrl: (docId: string) => `/api/documents/${docId}/file`,
   listChunks: (docId: string) => request<Chunk[]>(`/documents/${docId}/chunks`),
 
-  search: (kbId: string, query: string, topK: number, minScore = 0, mode?: SearchMode) =>
+  search: (kbId: string, query: string, topK: number, minScore = 0, mode?: SearchMode, rerank?: boolean) =>
     request<SearchHit[]>(
       `/knowledge-bases/${kbId}/search`,
-      postJson({ query, top_k: topK, min_score: minScore, mode }),
+      postJson({ query, top_k: topK, min_score: minScore, mode, rerank }),
     ),
   /** kbIds = null: hỏi trên mọi bộ tài liệu. */
   chat: (kbIds: string[] | null, query: string, topK: number) =>

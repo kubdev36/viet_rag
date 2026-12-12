@@ -50,6 +50,8 @@ export interface SearchHit {
   score: number;
   /** Điểm BM25; null khi đoạn không chứa từ khóa nào của câu hỏi. */
   keyword_score: number | null;
+  /** Điểm cross-encoder (0–1); null khi không rerank. Có thì kết quả xếp theo điểm này. */
+  rerank_score?: number | null;
 }
 
 export type SearchMode = "hybrid" | "vector" | "keyword";

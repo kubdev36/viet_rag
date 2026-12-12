@@ -15,6 +15,10 @@ x-app-env: &app-env
   NUM_CTX: ${NUM_CTX:-8192}
   EMBED_ON_CPU: ${EMBED_ON_CPU:-true}
   WORKER_LEASE_SECONDS: ${WORKER_LEASE_SECONDS:-60}
+  # Đặt RERANK_URL= (rỗng) để tắt rerank.
+  RERANK_URL: ${RERANK_URL-http://reranker:8080}
+  RERANK_MIN_SCORE: ${RERANK_MIN_SCORE:-0.05}
+  RERANK_CANDIDATES: ${RERANK_CANDIDATES:-20}
 
 services:
   db:
@@ -86,6 +90,35 @@ services:
     stop_grace_period: 90s
     restart: unless-stopped
 
+  # Rerank: cross-encoder bge-reranker-v2-m3 (GGUF Q8_0) chạy bằng llama.cpp server trên GPU NVIDIA.
+  # Ollama chưa có API rerank. API /v1/rerank cùng dạng với Jina và Cohere nên đổi nhà cung cấp chỉ cần
+  # đổi RERANK_URL. Lần đầu chạy tự tải model (~600 MB) vào volume rerank-models.
+  # Đo trên 20 đoạn: GPU (RTX 4050) ~0,3 s, chiếm ~0,5 GB VRAM; CPU ~35 s. Máy không có GPU NVIDIA:
+  # RERANK_IMAGE=ghcr.io/ggml-org/llama.cpp:server và xoá khối deploy bên dưới (rerank sẽ rất chậm),
+  # hoặc tắt rerank bằng RERANK_URL= (rỗng).
+  reranker:
+    image: ${RERANK_IMAGE:-ghcr.io/ggml-org/llama.cpp:server-cuda}
+    # -c/-np: mỗi cặp câu hỏi–đoạn chỉ vài trăm token, một slot 4096 token là đủ và tốn ít VRAM.
+    # -b/-ub 1024: phải ≥ độ dài một cặp (cross-encoder xử lý cả cặp trong một lô).
+    command: >
+      -hf ${RERANK_GGUF:-gpustack/bge-reranker-v2-m3-GGUF:Q8_0}
+      --reranking --host 0.0.0.0 --port 8080
+      -c 4096 -np 1 -b 1024 -ub 1024 -ngl 99
+    environment:
+      LLAMA_CACHE: /models
+    volumes:
+      - rerank-models:/models
+    ports:
+      - "8081:8080"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    restart: unless-stopped
+
   frontend:
     build: ./frontend
     ports:
@@ -96,3 +129,4 @@ services:
 volumes:
   pgdata:
   s3data:
+  rerank-models:

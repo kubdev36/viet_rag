@@ -30,6 +30,7 @@
 {"kind": "confuser", "question": "Kiểm soát viên của doanh nghiệp nhà nước có nhiệm kỳ bao lâu?", "expected_doc": "Luat-Doanh-nghiep-2020.pdf", "expected_text": "Nhiệm kỳ Kiểm soát viên không quá 05 năm", "article": "Điều 103"}
 {"kind": "negative", "question": "Mức lương tối thiểu vùng năm 2024 là bao nhiêu?", "expected_doc": null}
 {"kind": "negative", "question": "Thuế suất thuế thu nhập doanh nghiệp hiện nay là bao nhiêu phần trăm?", "expected_doc": null}
-{"kind": "negative", "question": "Người lao động được nghỉ phép năm bao nhiêu ngày?", "expected_doc": null}
+// Tuần 6: thay câu "Người lao động được nghỉ phép năm bao nhiêu ngày?". Câu đó trả lời được bằng tài liệu mẫu so-tay-nhan-vien-mau.docx khi tìm trên mọi bộ tài liệu (reranker phát hiện).
+{"kind": "negative", "question": "Học phí đại học công lập năm 2025 là bao nhiêu?", "expected_doc": null}
 {"kind": "negative", "question": "Uống rượu bia lái xe máy bị phạt bao nhiêu tiền?", "expected_doc": null}
 {"kind": "negative", "question": "Quyền tác giả đối với tác phẩm văn học được bảo hộ trong bao lâu?", "expected_doc": null}
