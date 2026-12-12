@@ -38,8 +38,13 @@ export interface SearchHit {
   filename: string;
   page: number | null;
   content: string;
+  /** Độ tương đồng cosine (0–1), có ở mọi chế độ tìm. */
   score: number;
+  /** Điểm BM25; null khi đoạn không chứa từ khóa nào của câu hỏi. */
+  keyword_score: number | null;
 }
+
+export type SearchMode = "hybrid" | "vector" | "keyword";
 
 export interface ChatSource extends SearchHit {
   n: number;

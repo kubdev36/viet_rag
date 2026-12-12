@@ -11,16 +11,16 @@ Thứ tự đã thống nhất: phần cốt lõi → bộ đánh giá → Agent
 | 1 | Chạy khung có sẵn, cài Ollama, thử với 3–5 tài liệu thật. Đọc hiểu luồng `main → ingest → retrieval → chat` | Hỏi được và nhận câu trả lời có trích dẫn |
 | 2 | ✅ **Xong 12/12/2026.** Hàng đợi xử lý trong PostgreSQL (`SELECT … FOR UPDATE SKIP LOCKED`) thay cho BackgroundTasks; xoá/nạp lại tài liệu; hiển thị tiến độ | Tắt server giữa chừng, bật lại thì tài liệu vẫn được xử lý tiếp. ✅ Đã thử: kill worker giữa chừng, bật lại thì xử lý tiếp; 12 kiểm thử hàng đợi trên PostgreSQL thật |
 | 3 | ✅ **Xong 12/12/2026.** **Bộ đánh giá v1:** 57 câu cơ bản (`eval/legal-v1.jsonl`) và 28 câu khó (`eval/legal-v1-hard.jsonl`: diễn đạt đời thường, hỏi theo số điều, dữ kiện dễ nhầm, câu không có đáp án) trên 3 văn bản luật; đo số liệu gốc với tìm kiếm chỉ dùng vector | Có số hit@5 và MRR gốc. ✅ Xem bảng cuối trang |
-| 4 | **BM25 + tách từ tiếng Việt** (underthesea hoặc pyvi), kết hợp với vector bằng Reciprocal Rank Fusion | hit@5 tăng so với số gốc |
-| 5 | **Rerank** bằng `bge-reranker-v2-m3`; thử nghiệm các giá trị top-k | Bảng so sánh: vector / lai / lai + rerank |
-| 6 | Chunk theo cấu trúc: **Hỏi–Đáp** và **văn bản pháp luật** (Chương/Mục/Điều/Khoản, lưu vào metadata) | Trích dẫn hiển thị "Điều 25, Khoản 2" |
+| 4 | ✅ **Xong 12/12/2026.** **BM25 + tách từ tiếng Việt** (pyvi), tính BM25 ngay trong PostgreSQL, gộp với vector bằng RRF; chọn chế độ tìm trên trang kiểm thử | hit@5 tăng so với số gốc. ⚠️ hit@5 không tăng (bộ cơ bản −1 câu); hit@1 tăng nhưng chưa có ý nghĩa thống kê (lợi ròng 4 câu và 1 câu). Lợi ích rõ: hit@20 bộ khó 69,6% → 82,6%, làm nền cho rerank |
+| 5 | Chunk theo cấu trúc: **Hỏi–Đáp** và **văn bản pháp luật** (Chương/Mục/Điều/Khoản, lưu vào metadata) (làm trước rerank: phải tính lại embedding một lần, và rerank nên đo trên chunk đã ổn định) | Trích dẫn hiển thị "Điều 25, Khoản 2" |
+| 6 | **Rerank** (ứng viên từ tìm kiếm lai) bằng `bge-reranker-v2-m3`; thử nghiệm các giá trị top-k | Bảng so sánh: vector / lai / lai + chunk theo Điều / + rerank; ngưỡng "không tìm thấy" theo điểm rerank |
 | 7 | Xem/sửa chunk (sửa xong thì tạo lại embedding); trang kiểm thử tìm kiếm | Sửa được chunk sai qua giao diện |
 | 8 | ~~Frontend React + TypeScript~~ (đã làm sớm, 12/12/2026). Còn lại: hiển thị câu trả lời theo luồng (streaming), giữ lịch sử chat khi chuyển tab | Câu trả lời hiện dần từng chữ |
 | 9 | **Bộ đánh giá v2:** 100 câu; đo độ trung thực câu trả lời (dùng LLM chấm điểm); so sánh Ollama với Claude; CI trên GitHub Actions | README có bảng số liệu → **đưa vào CV** |
 
 ## Giai đoạn 2 — Mở rộng (tuần 10–22) · Mốc CV #2
 
-| Tuần | Việc |
+| Tuần  | Việc |
 |---|---|
 | 10–12 | **Agentic RAG bằng code:** LLM tự quyết định tìm thêm, đọc các chunk lân cận, chia nhỏ câu hỏi; giới hạn số vòng lặp; đo trên câu hỏi nhiều bước |
 | 13–15 | **PDF phức tạp:** Docling cho bố cục và bảng, PaddleOCR cho bản scan, chuyển bảng thành Markdown; đo chất lượng trước và sau |
@@ -38,3 +38,8 @@ Canvas agent kéo-thả · knowledge compilation · bot đa kênh · nhiều lo�
 |---|---|---|---|---|
 | 12/12/2026 | vector-only (số gốc), bge-m3 · `legal-v1` (57 câu) | 98,2% | 0,787 | hit@1 = 64,9%. Bộ câu dễ, gần chạm trần |
 | 12/12/2026 | vector-only (số gốc), bge-m3 · `legal-v1-hard` (23 câu có đáp án) | 56,5% | 0,393 | hit@1 = 26,1%. Hỏi theo số điều: hit@5 = 16,7%; diễn đạt đời thường: 58,3%. 5 câu không có đáp án vẫn có điểm 0,43–0,60, trùng khoảng với câu có đáp án (0,55–0,77) |
+| 12/12/2026 | keyword (BM25, pyvi) · `legal-v1` | 82,5% | 0,694 | hit@1 = 59,6% |
+| 12/12/2026 | keyword (BM25, pyvi) · `legal-v1-hard` | 56,5% | 0,457 | hit@1 = 39,1%. Hỏi theo số điều: hit@5 = 66,7%; câu đời thường: 33,3% |
+| 12/12/2026 | **hybrid (RRF k = 20)** · `legal-v1` | 96,5% | **0,818** | hit@1 = **71,9%** (+7,0). Tham số chọn trên bộ này |
+| 12/12/2026 | **hybrid (RRF k = 20)** · `legal-v1-hard` | 56,5% | 0,406 | hit@1 = 30,4% (+4,3). Hỏi theo số điều: 16,7% → 50%; câu đời thường: 58,3% → 41,7% |
+| 12/12/2026 | vector → hybrid · hit@20 bộ khó | 69,6% → 82,6% | | Đo ở top 20 (số ứng viên cho rerank): hỏi theo số điều 33,3% → 66,7%; câu đời thường 75,0% → 83,3% |

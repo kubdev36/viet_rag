@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "./client";
-import type { DocumentStatus } from "./types";
+import type { DocumentStatus, SearchMode } from "./types";
 
 export const queryKeys = {
   knowledgeBases: ["knowledge-bases"] as const,
@@ -82,8 +82,8 @@ export function useChunks(docId: string) {
 
 export function useSearch(kbId: string) {
   return useMutation({
-    mutationFn: (v: { query: string; topK: number; minScore: number }) =>
-      api.search(kbId, v.query, v.topK, v.minScore),
+    mutationFn: (v: { query: string; topK: number; minScore: number; mode: SearchMode }) =>
+      api.search(kbId, v.query, v.topK, v.minScore, v.mode),
   });
 }
 

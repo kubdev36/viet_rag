@@ -5,7 +5,8 @@ import { Link, useNavigate } from "react-router";
 import { useKnowledgeBases } from "../api/queries";
 import { Spinner } from "../components/ui/misc";
 import { ALL_DATASETS, recentConversations } from "../lib/conversations";
-import { cn, colorFor, formatDate } from "../lib/utils";
+import { Segmented } from "../components/ui/Segmented";
+import { colorFor, formatDate } from "../lib/utils";
 import { DatasetCard } from "./DatasetsPage";
 
 const MAX_ITEMS = 5;
@@ -65,29 +66,6 @@ const APP_TABS: { value: AppTab; label: string; icon: LucideIcon }[] = [
   { value: "testing", label: "Kiểm thử truy xuất", icon: TextSearch },
 ];
 
-/** Nhóm nút chuyển kiểu "segmented control". */
-function Segmented({ value, onChange }: { value: AppTab; onChange: (v: AppTab) => void }) {
-  return (
-    <div role="tablist" className="flex rounded-lg bg-card p-1">
-      {APP_TABS.map((t) => (
-        <button
-          key={t.value}
-          type="button"
-          role="tab"
-          aria-selected={value === t.value}
-          onClick={() => onChange(t.value)}
-          className={cn(
-            "h-7 rounded-md px-3 text-sm transition-colors",
-            value === t.value ? "bg-canvas text-fg shadow-sm" : "text-fg-muted hover:text-fg",
-          )}
-        >
-          {t.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 const GRID = "grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5";
 
 export function HomePage() {
@@ -129,7 +107,7 @@ export function HomePage() {
           icon={activeTab.icon}
           title={activeTab.label}
           moreTo={tab === "chat" && visibleConversations.length ? "/chat" : undefined}
-          actions={<Segmented value={tab} onChange={setTab} />}
+          actions={<Segmented value={tab} onChange={setTab} options={APP_TABS} />}
         >
           {tab === "testing" ? (
             kbs?.length ? (

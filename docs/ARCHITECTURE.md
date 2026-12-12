@@ -65,7 +65,12 @@ Các trường hợp trên đều có kiểm thử chạy trên PostgreSQL thậ
 
 ## Luồng hỏi đáp
 
-1. Tạo vector cho câu hỏi, rồi tìm top-k chunk gần nhất theo cosine (chỉ mục HNSW). Phạm vi tìm: một bộ tài liệu (`/knowledge-bases/{id}/chat`) hoặc nhiều/tất cả (`POST /api/chat` với `kb_ids`, bỏ trống = tất cả). Chunk trùng nội dung (cùng tệp tải vào nhiều bộ) chỉ giữ bản điểm cao nhất.
+1. Tìm kiếm lai (`app/services/retrieval.py`):
+   - **Vector:** tạo embedding cho câu hỏi, lấy khoảng 20 chunk gần nhất theo cosine (chỉ mục HNSW).
+   - **Từ khóa:** tách từ câu hỏi bằng pyvi và bỏ từ để hỏi ("gì", "bao nhiêu"…), rồi chấm BM25 trong một câu SQL. Chỉ mục GIN tìm ra các chunk chứa ít nhất một từ của câu hỏi. Số lần xuất hiện của mỗi từ lấy từ vị trí lưu trong `tsvector`. N, df và độ dài trung bình tính trên đúng các bộ tài liệu đang tìm.
+   - **Gộp** hai danh sách bằng Reciprocal Rank Fusion (k = 20).
+
+   Điểm hiển thị luôn là độ tương đồng cosine, kể cả chunk chỉ đến từ nhánh từ khóa, nên ngưỡng `min_score` có cùng nghĩa ở mọi chế độ. Phạm vi tìm: một bộ tài liệu (`/knowledge-bases/{id}/chat`) hoặc nhiều/tất cả (`POST /api/chat` với `kb_ids`, bỏ trống = tất cả). Chunk trùng nội dung (cùng tệp tải vào nhiều bộ) chỉ giữ bản điểm cao nhất.
 2. Ghép các chunk thành ngữ cảnh đánh số `[1]…[k]` và gửi cho LLM, với prompt hệ thống bắt buộc trích dẫn.
 3. Tách các số `[n]` trong câu trả lời để đánh dấu nguồn nào đã được trích dẫn.
 
@@ -78,6 +83,9 @@ Các trường hợp trên đều có kiểm thử chạy trên PostgreSQL thậ
 | `num_ctx` = 8192 đặt rõ | Ngữ cảnh mặc định của Ollama có thể ngắn, làm mất đoạn tài liệu mà không báo lỗi | Tốn thêm VRAM |
 | Hàng đợi trong PostgreSQL (`SKIP LOCKED`) thay vì Celery + Redis | Không thêm dịch vụ; trạng thái việc và trạng thái tài liệu nằm cùng một transaction nên không bao giờ lệch nhau | Worker phải hỏi DB định kỳ (mỗi 1 giây); ở hàng nghìn việc mỗi giây thì broker chuyên dụng hợp hơn |
 | Heartbeat ở luồng riêng thay vì báo sau mỗi lô | Một lô embedding chạy CPU có thể mất ~60 giây; tách heartbeat ra thì lease ngắn vẫn an toàn | Thêm một connection DB cho mỗi việc đang chạy |
+| BM25 tự viết trong PostgreSQL thay vì Elasticsearch/OpenSearch hay extension | Không thêm dịch vụ; chỉ mục từ khóa nằm cùng transaction với chunk; `ts_rank` có sẵn không phải BM25 | Tính df trên tập ứng viên mỗi lần hỏi: ổn ở hàng chục nghìn chunk, lớn hơn thì cần bảng thống kê riêng |
+| Tách từ bằng pyvi, lưu `tsvector` tự dựng (từ ghép nối bằng `_`) | Bộ phân tích của PostgreSQL không biết từ ghép tiếng Việt và sẽ cắt "doanh_nghiệp" ở dấu `_`. Khi đo, tách theo từ ghép tốt hơn theo âm tiết | Image backend nặng thêm ~300 MB (scikit-learn); đổi cách tách thì chạy `python -m app.reindex_keywords` |
+| RRF thay vì cộng điểm có trọng số | Điểm cosine và BM25 khác thang đo; RRF chỉ dùng thứ hạng nên không cần chuẩn hoá | Bỏ qua khoảng cách điểm: hạng 1 suýt soát và hạng 1 vượt trội được tính như nhau |
 | Chia chunk theo ký tự | Đơn giản, không phụ thuộc tokenizer | Không khớp chính xác với giới hạn token của model |
 | Lưu file qua giao diện `Storage`, mặc định trong Docker là S3 (SeaweedFS) | Cùng mã chạy được trên ổ đĩa, kho tự host hay cloud; chọn bằng `STORAGE_BACKEND` | Thêm một dịch vụ chạy nền (~vài trăm MB RAM) |
 | SeaweedFS thay vì MinIO | MinIO không còn phát hành image Docker miễn phí; SeaweedFS ổn định, giấy phép Apache 2.0 | Giao diện quản trị đơn giản hơn MinIO |

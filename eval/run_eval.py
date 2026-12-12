@@ -57,6 +57,7 @@ def main() -> int:
     p.add_argument("--questions", default="/eval/questions.jsonl")
     p.add_argument("--k", type=int, default=5)
     p.add_argument("--api", default="http://localhost:8000")
+    p.add_argument("--mode", choices=["vector", "keyword", "hybrid"], help="bỏ trống = theo cấu hình máy chủ")
     p.add_argument("--label", default="", help="tên cấu hình, ví dụ 'vector-only' hoặc 'hybrid+rerank'")
     args = p.parse_args()
 
@@ -72,7 +73,7 @@ def main() -> int:
     started = time.perf_counter()
     with httpx.Client(base_url=args.api, timeout=120) as client:
         for item in items:
-            r = client.post(url, json={"query": item["question"], "top_k": args.k})
+            r = client.post(url, json={"query": item["question"], "top_k": args.k, "mode": args.mode})
             r.raise_for_status()
             results = r.json()
             top = results[0]["score"] if results else 0.0
@@ -120,6 +121,7 @@ def main() -> int:
         json.dumps(
             {
                 "label": args.label,
+                "mode": args.mode,
                 "questions": Path(args.questions).name,
                 "kb": args.kb,
                 "k": args.k,

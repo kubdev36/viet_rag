@@ -41,6 +41,16 @@ class Settings(BaseSettings):
     chunk_overlap_chars: int = 150
     embed_batch_size: int = 16
 
+    # Tìm kiếm: "vector", "keyword" (BM25) hoặc "hybrid" (gộp hai danh sách bằng Reciprocal Rank Fusion)
+    search_mode: Literal["vector", "keyword", "hybrid"] = "hybrid"
+    # Cách tách từ cho BM25 (xem app/rag/keywords.py). Đổi thì chạy lại: python -m app.reindex_keywords
+    keyword_tokenizer: Literal["syllable", "word", "both"] = "word"
+    bm25_k1: float = 1.2
+    bm25_b: float = 0.75
+    rrf_k: int = 20
+    # Trọng số của danh sách BM25 khi gộp với danh sách vector (trọng số 1). Chọn bằng bộ đánh giá.
+    hybrid_keyword_weight: float = 1.0
+
     # Worker xử lý tài liệu (app/worker.py)
     worker_poll_seconds: float = 1.0
     # Quá thời gian này không thấy heartbeat thì coi như worker đã chết, trả việc lại hàng đợi.

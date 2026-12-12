@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings
 from app.llm.base import LLMProvider
 from app.models import Chunk, DocumentStatus
+from app.rag import keywords
 from app.rag.chunking import chunk_blocks
 from app.rag.parsing import parse
 from app.services import queue
@@ -94,6 +95,7 @@ def process_document(
                     "content": c.text,
                     "page": c.page,
                     "embedding": v,
+                    **keywords.index_fields(c.text, settings.keyword_tokenizer),
                 }
                 for i, (c, v) in enumerate(zip(chunks, vectors, strict=True))
             ],

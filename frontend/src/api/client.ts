@@ -1,4 +1,4 @@
-import type { ChatResponse, Chunk, DocumentItem, KnowledgeBase, SearchHit } from "./types";
+import type { ChatResponse, Chunk, DocumentItem, KnowledgeBase, SearchHit, SearchMode } from "./types";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -50,10 +50,10 @@ export const api = {
   documentFileUrl: (docId: string) => `/api/documents/${docId}/file`,
   listChunks: (docId: string) => request<Chunk[]>(`/documents/${docId}/chunks`),
 
-  search: (kbId: string, query: string, topK: number, minScore = 0) =>
+  search: (kbId: string, query: string, topK: number, minScore = 0, mode?: SearchMode) =>
     request<SearchHit[]>(
       `/knowledge-bases/${kbId}/search`,
-      postJson({ query, top_k: topK, min_score: minScore }),
+      postJson({ query, top_k: topK, min_score: minScore, mode }),
     ),
   /** kbIds = null: hỏi trên mọi bộ tài liệu. */
   chat: (kbIds: string[] | null, query: string, topK: number) =>

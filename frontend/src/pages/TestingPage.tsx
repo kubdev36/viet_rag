@@ -2,19 +2,36 @@ import { ArrowUp, Info, TextSearch } from "lucide-react";
 import { type FormEvent, useState } from "react";
 
 import { useSearch } from "../api/queries";
+import type { SearchMode } from "../api/types";
 import { Button } from "../components/ui/Button";
 import { Textarea } from "../components/ui/Input";
 import { EmptyState, ErrorText, FileIcon, Spinner } from "../components/ui/misc";
+import { Segmented } from "../components/ui/Segmented";
 import { Slider } from "../components/ui/Slider";
 import { useKbId } from "../hooks/useKbId";
 import { errorMessage } from "../lib/utils";
 import { Highlight } from "./Highlight";
+
+const MODES: { value: SearchMode; label: string; hint: string }[] = [
+  {
+    value: "hybrid",
+    label: "Lai",
+    hint: "Gộp thứ hạng của tìm kiếm vector và từ khóa (BM25) bằng Reciprocal Rank Fusion. Hỏi đáp dùng chế độ này.",
+  },
+  { value: "vector", label: "Vector", hint: "Chỉ theo độ tương đồng ngữ nghĩa giữa câu hỏi và đoạn văn (bge-m3)." },
+  {
+    value: "keyword",
+    label: "Từ khóa",
+    hint: "Chỉ theo BM25 trên từ đã tách từ tiếng Việt; mạnh với từ khóa chính xác như số điều, tên riêng.",
+  },
+];
 
 export function TestingPage() {
   const kbId = useKbId();
   const search = useSearch(kbId);
   const [minScore, setMinScore] = useState(0.2);
   const [topK, setTopK] = useState(8);
+  const [mode, setMode] = useState<SearchMode>("hybrid");
   const [query, setQuery] = useState("");
   const [askedQuery, setAskedQuery] = useState("");
 
@@ -23,7 +40,7 @@ export function TestingPage() {
     const q = query.trim();
     if (!q || search.isPending) return;
     setAskedQuery(q);
-    search.mutate({ query: q, topK, minScore });
+    search.mutate({ query: q, topK, minScore, mode });
   };
 
   return (
@@ -36,6 +53,14 @@ export function TestingPage() {
 
         <div className="space-y-5 rounded-xl border border-line bg-card p-4">
           <p className="font-medium">Cấu hình</p>
+          <div className="space-y-2">
+            <span className="text-sm">Cách tìm</span>
+            <Segmented value={mode} onChange={setMode} options={MODES} aria-label="Cách tìm" />
+            <p className="flex gap-2 text-xs text-fg-subtle">
+              <Info className="mt-0.5 size-3.5 shrink-0" />
+              {MODES.find((m) => m.value === mode)?.hint}
+            </p>
+          </div>
           <Slider
             label="Ngưỡng tương đồng"
             value={minScore}
@@ -44,13 +69,9 @@ export function TestingPage() {
             max={1}
             step={0.01}
             format={(v) => v.toFixed(2)}
-            hint="Bỏ các chunk có độ tương đồng cosine thấp hơn ngưỡng."
+            hint="Bỏ các chunk có độ tương đồng cosine thấp hơn ngưỡng, ở mọi cách tìm."
           />
           <Slider label="Top-K" value={topK} onChange={setTopK} min={1} max={20} step={1} />
-          <p className="flex gap-2 text-xs text-fg-subtle">
-            <Info className="mt-0.5 size-3.5 shrink-0" />
-            Hiện chỉ dùng tìm kiếm vector. Tìm kiếm lai (BM25) và rerank sẽ có ở tuần 4–5.
-          </p>
         </div>
 
         <div className="mt-auto space-y-2">
@@ -104,11 +125,21 @@ export function TestingPage() {
         <div className="space-y-3">
           {search.data?.map((hit) => (
             <article key={hit.chunk_id} className="rounded-xl border border-line bg-card p-4">
-              <p className="mb-2 text-xs text-fg-subtle italic">
-                Độ tương đồng vector{" "}
-                <span className="font-medium text-accent not-italic tabular-nums">
-                  {(hit.score * 100).toFixed(2)}%
+              <p className="mb-2 flex flex-wrap gap-x-3 text-xs text-fg-subtle italic">
+                <span>
+                  Độ tương đồng vector{" "}
+                  <span className="font-medium text-accent not-italic tabular-nums">
+                    {(hit.score * 100).toFixed(2)}%
+                  </span>
                 </span>
+                {hit.keyword_score != null && (
+                  <span>
+                    BM25{" "}
+                    <span className="font-medium text-fg-muted not-italic tabular-nums">
+                      {hit.keyword_score.toFixed(2)}
+                    </span>
+                  </span>
+                )}
               </p>
               <p className="leading-relaxed whitespace-pre-wrap text-fg-muted">
                 <Highlight text={hit.content} query={askedQuery} />

@@ -16,7 +16,8 @@ The design is inspired by [RAGFlow](https://github.com/infiniflow/ragflow). All 
 - **Ingestion pipeline.** Upload PDF, DOCX, TXT or MD files. A separate worker parses them (keeping page numbers and table column names), chunks and embeds them, and reports progress live.
 - **Durable job queue in PostgreSQL.** Workers claim jobs with `SELECT … FOR UPDATE SKIP LOCKED`, keep a heartbeat lease, retry transient failures with backoff, and hand jobs back on shutdown. If a worker crashes mid-job, the job is reclaimed and finished. You can run several workers in parallel.
 - **Chunk viewer.** See the original file side by side with the chunks produced from it.
-- **Retrieval testing.** Tune the similarity threshold and top-k, then see which chunks a query retrieves, with scores and highlighted terms.
+- **Hybrid search.** BM25 on Vietnamese text (pyvi word segmentation), scored in a single SQL query over a PostgreSQL GIN index. It is fused with vector search by Reciprocal Rank Fusion. Keyword search catches exact terms that embeddings miss, such as article numbers.
+- **Retrieval testing.** Switch between hybrid, vector and keyword search, tune the similarity threshold and top-k, then see which chunks a query retrieves, with vector and BM25 scores and highlighted terms.
 - **Cited chat.** Ask across all datasets at once, or narrow it down to one. Answers are grounded in the retrieved chunks, and each `[n]` citation shows its source passage and dataset on hover. Identical chunks from files uploaded to several datasets are deduplicated.
 - **Evaluation.** A script measures `hit@k` and `MRR` on a question set, so retrieval changes are judged by numbers.
 
@@ -25,9 +26,9 @@ The design is inspired by [RAGFlow](https://github.com/infiniflow/ragflow). All 
 | Layer | Technology |
 |---|---|
 | Backend | Python 3.12 · FastAPI · SQLAlchemy 2 · Alembic · Pydantic v2 · uv · ruff · pytest |
-| Database | PostgreSQL 17 + pgvector (HNSW index, cosine distance) |
+| Database | PostgreSQL 17 + pgvector (HNSW index, cosine distance) + full-text GIN index for BM25 |
 | File storage | S3-compatible object storage (SeaweedFS in Docker; also works with MinIO, AWS S3, R2) via boto3, or local disk |
-| AI (local) | Ollama · `bge-m3` (1024-dim embeddings) · `qwen2.5:7b` (answers) |
+| AI (local) | Ollama · `bge-m3` (1024-dim embeddings) · `qwen2.5:7b` (answers) · pyvi (Vietnamese word segmentation) |
 | Frontend | React 19 · TypeScript · Vite · TanStack Query · React Router · Tailwind CSS v4 · lucide-react |
 | Infrastructure | Docker Compose (db, seaweedfs, backend, worker, frontend/nginx) · GitHub Actions CI with a PostgreSQL service |
 
@@ -98,32 +99,53 @@ Each answerable question names the file and an exact phrase from the passage tha
 
 ```bash
 # Upload the three PDFs, wait until they are processed, then:
-docker compose exec backend python /eval/run_eval.py --questions /eval/legal-v1.jsonl --label vector-only
-docker compose exec backend python /eval/run_eval.py --questions /eval/legal-v1-hard.jsonl --label vector-only
-# add --kb <dataset_id> to search a single dataset
+docker compose exec backend python /eval/run_eval.py --questions /eval/legal-v1.jsonl --mode hybrid --label hybrid
+docker compose exec backend python /eval/run_eval.py --questions /eval/legal-v1-hard.jsonl --mode hybrid --label hybrid
+# --mode vector | keyword | hybrid; add --kb <dataset_id> to search a single dataset
 ```
 
 The script prints `hit@1`, `hit@3`, `hit@k` and `MRR`, overall and per group. For unanswerable questions it reports the top similarity score instead. Per-question ranks are saved to `eval/results/`.
 
-**Baseline: vector search only** (bge-m3, cosine similarity, top 5, searching all datasets)
+### Results (top 5, searching all datasets)
 
-| Question set | n | hit@1 | hit@3 | hit@5 | MRR |
-|---|---|---|---|---|---|
-| legal-v1 | 57 | 64.9% | 91.2% | 98.2% | 0.787 |
-| legal-v1-hard, all answerable | 23 | 26.1% | 52.2% | 56.5% | 0.393 |
-| └ everyday wording | 12 | 8.3% | 50.0% | 58.3% | 0.308 |
-| └ article number | 6 | 0.0% | 16.7% | 16.7% | 0.056 |
-| └ look-alike facts | 5 | 100% | 100% | 100% | 1.000 |
+| Configuration | legal-v1 hit@1 | hit@5 | MRR | hard hit@1 | hit@5 | MRR | hard: article hit@5 | hard: everyday hit@5 |
+|---|---|---|---|---|---|---|---|---|
+| Vector only (bge-m3) | 64.9% | **98.2%** | 0.787 | 26.1% | 56.5% | 0.393 | 16.7% | **58.3%** |
+| Keyword only (BM25, pyvi words) | 59.6% | 82.5% | 0.694 | **39.1%** | 56.5% | **0.457** | **66.7%** | 33.3% |
+| **Hybrid (RRF, k = 20)**, default | **71.9%** | 96.5% | **0.818** | 30.4% | 56.5% | 0.406 | 50.0% | 41.7% |
+
+**Candidate recall (hit@20).** A reranker (next step) re-scores about 20 candidates, so this is the ceiling it can reach.
+
+| hit@20 | Vector | Hybrid |
+|---|---|---|
+| legal-v1 | 100% | 100% |
+| legal-v1-hard, all answerable | 69.6% | **82.6%** |
+| └ article number | 33.3% | **66.7%** |
+| └ everyday wording | 75.0% | **83.3%** |
+
+**Question by question, hybrid vs vector (top 5):**
+- On `legal-v1`, 7 questions moved up and 7 moved down. 6 reached first place and 2 lost it.
+- On `legal-v1-hard`, 4 moved up and 4 moved down. 2 reached first place and 1 lost it.
+
+How the hybrid configuration was chosen:
+- **Tokenizer.** Single syllables, pyvi words, or both were compared. pyvi words won on both sets.
+- **Fusion weights.** Down-weighting BM25 hurt.
+- **Question stop words.** Words like "gì" (what) are dropped from the query. They are rare in legal text, so BM25 would otherwise give them a large weight.
+- **No tuning on the hard set.** Parameters were picked on `legal-v1` only. `legal-v1-hard` was kept out of the tuning so that it gives an unbiased check.
 
 What the numbers show:
-- **Everyday wording.** Vector search usually finds the right law, but often not the passage that answers. In "đổi ý thì có hủy được không" ("I changed my mind, can I cancel?"), the word "hủy" (cancel) pulls in the article about deleting personal data.
-- **Article numbers.** Vector search cannot match a query like "Điều 120" (Article 120) to that article. Exact-term search (BM25) should fix this.
-- **Unanswerable questions.** They still get top scores of 0.43–0.60. Answerable questions get 0.55–0.77. The ranges overlap, so no single `min_score` threshold separates the two groups.
-- **Look-alike facts.** This group turned out easy: the questions share many words with the source, so it does not yet test what it was meant to.
+- **Top-5 gains are small and not yet significant.** Hybrid reshuffles rankings more than it improves them across the board.
+  - On `legal-v1`, the +7.0 point gain in hit@1 is a net of 4 questions (sign test p ≈ 0.29), on the set the parameters were tuned on.
+  - On the untuned hard set the net gain is 1 question.
+- **The clear gain is candidate recall.** On the hard set, hit@20 rises from 69.6% to 82.6%, and article lookups double. That is why hybrid stays the default: it feeds a reranker better candidates.
+- **Each method fails on different questions.** Vector search does not match article numbers ("Điều 177"). BM25 misses everyday wording, and questions whose key words appear in hundreds of passages ("cổ đông", shareholder). Fusion keeps most of each method's wins, but when one list ranks junk highly it can push a correct answer out of the top 5. This happened to 2 questions in `legal-v1` and to several everyday-wording questions. Reranking (next step) targets this.
+- **Article lookups are still imperfect.** The phrase "Điều 120" also appears wherever other articles cite Article 120. Splitting chunks by article, with the article number stored as metadata, should fix this.
+- **Unanswerable questions cannot be filtered by similarity.** They still get top scores of 0.43–0.60, while answerable questions get 0.55–0.77, so no single `min_score` threshold separates them.
+- **The look-alike group is too easy.** It does not yet test what it was meant to.
 
 **Caveats.**
 - The questions were written by the person building the system, after reading the passages. They lean towards facts that are easy to find, so `legal-v1` in particular is optimistic.
-- With 23–57 questions, a 95% confidence interval spans about ±12 percentage points.
+- With 23–57 questions, a 95% confidence interval spans about ±12 percentage points. Several differences above amount to one or two questions.
 - Compare configurations question by question. The saved ranks make this possible.
 
 ## Project structure
