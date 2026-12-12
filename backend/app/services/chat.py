@@ -2,6 +2,7 @@
 
 import re
 import uuid
+from collections.abc import Sequence
 
 from sqlalchemy.orm import Session
 
@@ -14,13 +15,16 @@ _CITATION = re.compile(r"\[(\d+)\]")
 
 
 def _label(hit: SearchHit) -> str:
-    return hit.filename + (f", trang {hit.page}" if hit.page else "")
+    return f"{hit.filename}" + (f", trang {hit.page}" if hit.page else "") + f" — bộ tài liệu {hit.kb_name}"
 
 
-def answer(db: Session, kb_id: uuid.UUID, question: str, top_k: int) -> ChatResponse:
-    hits = retrieval.search(db, kb_id, question, top_k)
+def answer(
+    db: Session, question: str, top_k: int, *, kb_ids: Sequence[uuid.UUID] | None = None
+) -> ChatResponse:
+    """kb_ids = None: hỏi trên mọi bộ tài liệu."""
+    hits = retrieval.search(db, question, top_k, kb_ids=kb_ids)
     if not hits:
-        return ChatResponse(answer="Bộ tài liệu này chưa có nội dung nào để tìm.", sources=[])
+        return ChatResponse(answer="Chưa có tài liệu nào đã xử lý xong để tìm câu trả lời.", sources=[])
 
     context = "\n\n".join(f"[{i}] (Nguồn: {_label(h)})\n{h.content}" for i, h in enumerate(hits, start=1))
     reply = get_llm().chat(

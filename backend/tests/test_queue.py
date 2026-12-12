@@ -1,29 +1,20 @@
-"""Kiểm thử hàng đợi trên PostgreSQL thật (SKIP LOCKED không giả lập được).
+"""Kiểm thử hàng đợi trên PostgreSQL thật (SKIP LOCKED không giả lập được). Xem tests/conftest.py."""
 
-Cần biến môi trường TEST_DATABASE_URL trỏ tới một database RIÊNG cho kiểm thử
-(dữ liệu trong đó bị xoá sạch). Không có thì bỏ qua.
-"""
-
-import os
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from sqlalchemy import create_engine, select, text, update
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy import select, text, update
+from sqlalchemy.orm import Session
 
 from app.core.config import Settings
-from app.db.base import Base
 from app.models import Chunk, Document, DocumentStatus, KnowledgeBase
 from app.services import queue
 from app.services.ingestion import Interrupted, process_document
 from app.storage import object_key
 from app.storage.local import LocalStorage
-
-TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
-pytestmark = pytest.mark.skipif(not TEST_DATABASE_URL, reason="cần TEST_DATABASE_URL (PostgreSQL + pgvector)")
 
 SETTINGS = Settings(embed_batch_size=2, worker_max_attempts=3, worker_retry_base_seconds=15)
 
@@ -41,27 +32,6 @@ class FakeLLM:
 
     def chat(self, messages):  # pragma: no cover - không dùng
         raise NotImplementedError
-
-
-@pytest.fixture(scope="module")
-def session_factory():
-    engine = create_engine(TEST_DATABASE_URL)
-    with engine.begin() as conn:
-        conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
-    Base.metadata.drop_all(engine)
-    Base.metadata.create_all(engine)
-    yield sessionmaker(engine, expire_on_commit=False)
-    Base.metadata.drop_all(engine)
-    engine.dispose()
-
-
-@pytest.fixture
-def db(session_factory):
-    with session_factory() as session:
-        yield session
-        session.rollback()
-        session.execute(text("TRUNCATE knowledge_bases, documents, chunks CASCADE"))
-        session.commit()
 
 
 @pytest.fixture

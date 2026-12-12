@@ -10,9 +10,16 @@ class QueryRequest(BaseModel):
     min_score: float = Field(default=0.0, ge=0.0, le=1.0)
 
 
+class MultiQueryRequest(QueryRequest):
+    # Bộ tài liệu cần tìm; bỏ trống (null) = tất cả.
+    kb_ids: list[uuid.UUID] | None = Field(default=None, min_length=1, max_length=100)
+
+
 class SearchHit(BaseModel):
     chunk_id: uuid.UUID
     document_id: uuid.UUID
+    kb_id: uuid.UUID
+    kb_name: str
     filename: str
     page: int | None
     content: str

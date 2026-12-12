@@ -17,7 +17,7 @@ The design is inspired by [RAGFlow](https://github.com/infiniflow/ragflow). All 
 - **Durable job queue in PostgreSQL.** Workers claim jobs with `SELECT … FOR UPDATE SKIP LOCKED`, keep a heartbeat lease, retry transient failures with backoff, and hand jobs back on shutdown. If a worker crashes mid-job, the job is reclaimed and finished. You can run several workers in parallel.
 - **Chunk viewer.** See the original file side by side with the chunks produced from it.
 - **Retrieval testing.** Tune the similarity threshold and top-k, then see which chunks a query retrieves, with scores and highlighted terms.
-- **Cited chat.** Answers are grounded in the retrieved chunks. Each `[n]` citation shows its source passage on hover. Conversations are kept per dataset.
+- **Cited chat.** Ask across all datasets at once, or narrow it down to one. Answers are grounded in the retrieved chunks, and each `[n]` citation shows its source passage and dataset on hover. Identical chunks from files uploaded to several datasets are deduplicated.
 - **Evaluation.** A script measures `hit@k` and `MRR` on a question set, so retrieval changes are judged by numbers.
 
 ## Tech stack

@@ -33,6 +33,8 @@ export interface Chunk {
 export interface SearchHit {
   chunk_id: string;
   document_id: string;
+  kb_id: string;
+  kb_name: string;
   filename: string;
   page: number | null;
   content: string;

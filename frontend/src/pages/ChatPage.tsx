@@ -1,15 +1,32 @@
-import { ArrowUp, Bot, Check, Copy, Database, MessageSquare, MessagesSquare, Plus, Trash2 } from "lucide-react";
+import {
+  ArrowUp,
+  Bot,
+  Check,
+  ChevronDown,
+  Copy,
+  Database,
+  FolderOpen,
+  Library,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Search,
+  SquarePen,
+  TextSearch,
+  Trash2,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Navigate, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { useChat, useKnowledgeBases } from "../api/queries";
 import type { ChatResponse, ChatSource } from "../api/types";
 import { Button } from "../components/ui/Button";
+import { Menu } from "../components/ui/Menu";
 import { EmptyState, FileIcon, Spinner } from "../components/ui/misc";
-import { type Turn, useConversations } from "../lib/conversations";
+import { ALL_DATASETS, type Turn, useConversations } from "../lib/conversations";
 import { cn, errorMessage } from "../lib/utils";
 
 const TOP_K = 6;
+
 
 function CitationPill({ source, n }: { source?: ChatSource; n: number }) {
   return (
@@ -24,6 +41,13 @@ function CitationPill({ source, n }: { source?: ChatSource; n: number }) {
             <span className="truncate">{source.filename}</span>
             {source.page != null && <span className="shrink-0 text-fg-subtle">· trang {source.page}</span>}
           </span>
+          {/* Lịch sử cũ (trước khi hỏi được nhiều bộ tài liệu) không có kb_name. */}
+          {source.kb_name && (
+            <span className="mb-1.5 flex items-center gap-1 text-fg-subtle">
+              <Database className="size-3" />
+              {source.kb_name}
+            </span>
+          )}
           <span className="line-clamp-6 block leading-relaxed whitespace-pre-wrap text-fg-muted">
             {source.content}
           </span>
@@ -95,6 +119,7 @@ function TurnView({ turn }: { turn: Turn }) {
                   {cited.map((s) => (
                     <span
                       key={s.chunk_id}
+                      title={s.kb_name ? `Bộ tài liệu: ${s.kb_name}` : undefined}
                       className="flex max-w-64 items-center gap-1.5 rounded-md border border-line px-2 py-1 text-xs text-fg-muted"
                     >
                       <span className="font-semibold text-accent">{s.n}</span>
@@ -123,7 +148,17 @@ function TurnView({ turn }: { turn: Turn }) {
   );
 }
 
-function ChatInput({ onSend, disabled }: { onSend: (q: string) => void; disabled: boolean }) {
+function ChatInput({
+  onSend,
+  disabled,
+  hero = false,
+  placeholder,
+}: {
+  onSend: (q: string) => void;
+  disabled: boolean;
+  hero?: boolean;
+  placeholder: string;
+}) {
   const [value, setValue] = useState("");
   const send = () => {
     const q = value.trim();
@@ -132,9 +167,16 @@ function ChatInput({ onSend, disabled }: { onSend: (q: string) => void; disabled
     setValue("");
   };
   return (
-    <div className="flex items-end gap-2 rounded-[28px] border border-line bg-card py-2 pr-2 pl-5 focus-within:border-line-strong">
+    <div
+      className={cn(
+        "flex items-end gap-2 rounded-[28px] border border-line bg-canvas py-2 pr-2 pl-5 transition-shadow",
+        "focus-within:border-line-strong",
+        hero ? "shadow-[0_4px_24px_rgba(0,0,0,0.06)]" : "shadow-sm",
+      )}
+    >
       <textarea
         rows={1}
+        autoFocus={hero}
         value={value}
         onChange={(e) => setValue(e.target.value)}
         onKeyDown={(e) => {
@@ -143,38 +185,58 @@ function ChatInput({ onSend, disabled }: { onSend: (q: string) => void; disabled
             send();
           }
         }}
-        placeholder="Đặt câu hỏi về tài liệu…"
-        className="field-sizing-content max-h-48 min-h-8 flex-1 resize-none bg-transparent py-1.5 outline-none placeholder:text-fg-subtle"
+        placeholder={placeholder}
+        className="field-sizing-content max-h-48 min-h-9 flex-1 resize-none bg-transparent py-2 text-base outline-none placeholder:text-fg-subtle"
       />
-      <Button
-        variant="primary"
-        size="icon"
-        className="rounded-full"
+      <button
+        type="button"
         onClick={send}
         disabled={!value.trim() || disabled}
         aria-label="Gửi"
+        className="flex size-9 shrink-0 items-center justify-center rounded-full bg-accent text-white transition-opacity hover:opacity-90 disabled:opacity-30"
       >
-        <ArrowUp className="size-4" />
-      </Button>
+        <ArrowUp className="size-4" strokeWidth={2.25} />
+      </button>
     </div>
   );
 }
 
-function ChatWorkspace({ kbId }: { kbId: string }) {
+const SIDEBAR_KEY = "rag-studio-chat-sidebar-collapsed";
+const RECENT_LIMIT = 12;
+
+const SIDE_ITEM =
+  "flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-fg transition-colors hover:bg-card-hover";
+
+/** kbId = null: hỏi trên mọi bộ tài liệu. */
+function ChatWorkspace({ kbId }: { kbId: string | null }) {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const { data: kbs } = useKnowledgeBases();
-  const conversations = useConversations(kbId);
+  const conversations = useConversations(kbId ?? ALL_DATASETS);
   const chat = useChat(kbId);
   const bottom = useRef<HTMLDivElement>(null);
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem(SIDEBAR_KEY) === "1");
+  const [searching, setSearching] = useState(false);
+  const [filter, setFilter] = useState("");
+  const [showAll, setShowAll] = useState(false);
 
+  const kbName = kbId ? (kbs?.find((kb) => kb.id === kbId)?.name ?? "") : "Tất cả bộ tài liệu";
   const activeId = params.get("c");
   const active = conversations.items.find((c) => c.id === activeId);
   const pending = active?.turns.some((t) => !t.response && !t.error) ?? false;
 
+  const q = filter.trim().toLowerCase();
+  const matching = conversations.items.filter((c) => !q || c.title.toLowerCase().includes(q));
+  const recents = showAll || q ? matching : matching.slice(0, RECENT_LIMIT);
+
   useEffect(() => {
     bottom.current?.scrollIntoView({ behavior: "smooth" });
   }, [active?.turns]);
+
+  const toggleCollapsed = () => {
+    localStorage.setItem(SIDEBAR_KEY, collapsed ? "0" : "1");
+    setCollapsed(!collapsed);
+  };
 
   const ask = (question: string) => {
     const conv = active ?? conversations.create(question);
@@ -193,83 +255,205 @@ function ChatWorkspace({ kbId }: { kbId: string }) {
     );
   };
 
-  return (
-    <div className="flex h-full">
-      <aside className="flex w-64 shrink-0 flex-col gap-3 px-5 pt-5 pb-4">
-        <h1 className="text-2xl font-semibold">Hỏi đáp</h1>
-        <label className="block space-y-1.5">
-          <span className="text-xs text-fg-subtle">Bộ tài liệu</span>
-          <select
-            value={kbId}
-            onChange={(e) => navigate(`/chat/${e.target.value}`)}
-            className="h-8 w-full rounded-xl border border-line bg-input px-2 text-fg outline-none focus:border-accent"
-          >
-            {kbs?.map((kb) => (
-              <option key={kb.id} value={kb.id} className="bg-component">
-                {kb.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <Button variant="outline" className="w-full" onClick={() => setParams({})}>
-          <Plus className="size-4" />
-          Cuộc hội thoại mới
-        </Button>
+  const placeholder = kbId ? `Hỏi về ${kbName || "bộ tài liệu"}…` : "Hỏi bất cứ điều gì trong tài liệu của bạn…";
 
-        <p className="mt-2 text-xs text-fg-subtle">Cuộc hội thoại ({conversations.items.length})</p>
-        <div className="-mx-1 min-h-0 flex-1 space-y-0.5 overflow-auto px-1">
-          {conversations.items.map((c) => (
-            <div
-              key={c.id}
-              role="button"
-              tabIndex={0}
-              onClick={() => setParams({ c: c.id })}
-              onKeyDown={(e) => e.key === "Enter" && setParams({ c: c.id })}
-              className={cn(
-                "group flex h-9 cursor-pointer items-center gap-2 rounded-lg px-2.5",
-                c.id === activeId ? "bg-card-hover text-fg" : "text-fg-muted hover:bg-card hover:text-fg",
+  return (
+    <div className="flex h-full border-t border-line">
+      {/* Thanh bên: chọn bộ tài liệu, lối tắt, hội thoại gần đây. */}
+      <aside
+        className={cn(
+          "flex shrink-0 flex-col border-r border-line bg-panel transition-[width] duration-200",
+          collapsed ? "w-14 items-center" : "w-72",
+        )}
+      >
+        <div className={cn("flex h-14 shrink-0 items-center gap-1 px-2", collapsed && "justify-center")}>
+          {!collapsed && (
+            <Menu
+              align="left"
+              trigger={(p) => (
+                <button
+                  type="button"
+                  {...p}
+                  className="flex min-w-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-lg font-semibold hover:bg-card-hover"
+                >
+                  <span className="truncate">{kbName || "Chọn bộ tài liệu"}</span>
+                  <ChevronDown className="size-4 shrink-0 text-fg-muted" />
+                </button>
               )}
+              items={[
+                { label: "Tất cả bộ tài liệu", icon: kbId === null ? Check : Library, onSelect: () => navigate("/chat") },
+                ...(kbs ?? []).map((kb) => ({
+                  label: kb.name,
+                  icon: kb.id === kbId ? Check : Database,
+                  onSelect: () => navigate(`/chat/${kb.id}`),
+                })),
+              ]}
+            />
+          )}
+          {!collapsed && <div className="flex-1" />}
+          {!collapsed && (
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Tìm hội thoại"
+              title="Tìm hội thoại"
+              onClick={() => {
+                setSearching((s) => !s);
+                setFilter("");
+              }}
             >
-              <MessageSquare className="size-4 shrink-0" strokeWidth={1.5} />
-              <span className="flex-1 truncate">{c.title}</span>
-              <button
-                type="button"
-                aria-label="Xoá hội thoại"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  conversations.remove(c.id);
-                  if (c.id === activeId) setParams({});
-                }}
-                className="invisible text-fg-subtle group-hover:visible hover:text-danger"
-              >
-                <Trash2 className="size-3.5" />
-              </button>
-            </div>
-          ))}
+              <Search className="size-[18px]" strokeWidth={1.75} />
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={collapsed ? "Mở thanh bên" : "Thu gọn thanh bên"}
+            title={collapsed ? "Mở thanh bên" : "Thu gọn thanh bên"}
+            onClick={toggleCollapsed}
+          >
+            {collapsed ? (
+              <PanelLeftOpen className="size-[18px]" strokeWidth={1.75} />
+            ) : (
+              <PanelLeftClose className="size-[18px]" strokeWidth={1.75} />
+            )}
+          </Button>
         </div>
+
+        <nav className={cn("flex flex-col gap-0.5 px-2", collapsed && "items-center")}>
+          {[
+            {
+              label: "Cuộc hội thoại mới",
+              icon: SquarePen,
+              onClick: () => setParams({}),
+              active: !active,
+            },
+            // Lối tắt tới trang của bộ tài liệu chỉ có khi đang hỏi trên một bộ cụ thể.
+            ...(kbId
+              ? [
+                  { label: "Tệp tài liệu", icon: FolderOpen, onClick: () => navigate(`/datasets/${kbId}`) },
+                  {
+                    label: "Kiểm thử truy xuất",
+                    icon: TextSearch,
+                    onClick: () => navigate(`/datasets/${kbId}/testing`),
+                  },
+                ]
+              : [{ label: "Bộ tài liệu", icon: Database, onClick: () => navigate("/datasets") }]),
+          ].map(({ label, icon: Icon, onClick, active: isActive }) => (
+            <button
+              key={label}
+              type="button"
+              onClick={onClick}
+              title={collapsed ? label : undefined}
+              className={cn(SIDE_ITEM, isActive && "bg-card-hover", collapsed && "w-9 justify-center px-0")}
+            >
+              <Icon className="size-[18px] shrink-0" strokeWidth={1.75} />
+              {!collapsed && <span className="truncate">{label}</span>}
+            </button>
+          ))}
+        </nav>
+
+        {!collapsed && (
+          <div className="mt-6 flex min-h-0 flex-1 flex-col">
+            {searching && (
+              <div className="px-2 pb-2">
+                <input
+                  autoFocus
+                  value={filter}
+                  onChange={(e) => setFilter(e.target.value)}
+                  onKeyDown={(e) => e.key === "Escape" && (setSearching(false), setFilter(""))}
+                  placeholder="Tìm hội thoại…"
+                  className="h-8 w-full rounded-lg border border-line bg-canvas px-2.5 outline-none focus:border-accent"
+                />
+              </div>
+            )}
+            <p className="px-4 pb-2 text-fg-subtle">Gần đây</p>
+            <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+              {recents.length === 0 && (
+                <p className="px-2.5 py-1 text-fg-subtle">{q ? "Không tìm thấy" : "Chưa có hội thoại nào"}</p>
+              )}
+              {recents.map((c) => (
+                <div
+                  key={c.id}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setParams({ c: c.id })}
+                  onKeyDown={(e) => e.key === "Enter" && setParams({ c: c.id })}
+                  className={cn(
+                    "group flex h-9 cursor-pointer items-center gap-2 rounded-lg px-2.5",
+                    c.id === activeId ? "bg-card-hover" : "hover:bg-card-hover",
+                  )}
+                >
+                  <span className="flex-1 truncate">{c.title}</span>
+                  <button
+                    type="button"
+                    aria-label="Xoá hội thoại"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      conversations.remove(c.id);
+                      if (c.id === activeId) setParams({});
+                    }}
+                    className="invisible text-fg-subtle group-hover:visible hover:text-danger"
+                  >
+                    <Trash2 className="size-3.5" />
+                  </button>
+                </div>
+              ))}
+              {!q && !showAll && matching.length > RECENT_LIMIT && (
+                <button
+                  type="button"
+                  onClick={() => setShowAll(true)}
+                  className="px-2.5 py-2 text-fg-subtle hover:text-fg"
+                >
+                  Xem thêm
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </aside>
 
-      <section className="mt-2.5 flex min-w-0 flex-1 flex-col rounded-tl-xl border-t border-l border-line">
-        <div className="min-h-0 flex-1 overflow-auto">
-          <div className="mx-auto max-w-3xl space-y-8 px-6 py-8">
-            {active ? (
-              active.turns.map((t) => <TurnView key={t.id} turn={t} />)
-            ) : (
-              <EmptyState
-                icon={MessagesSquare}
-                title="Bắt đầu cuộc hội thoại"
-                description="Câu trả lời được tổng hợp từ tài liệu trong bộ đã chọn, kèm trích dẫn nguồn [n]."
-              />
-            )}
-            <div ref={bottom} />
+      {/* Vùng trò chuyện */}
+      <section className="flex min-w-0 flex-1 flex-col">
+        {active ? (
+          <>
+            <div className="min-h-0 flex-1 overflow-auto">
+              <div className="mx-auto max-w-3xl space-y-8 px-6 py-8">
+                {active.turns.map((t) => (
+                  <TurnView key={t.id} turn={t} />
+                ))}
+                <div ref={bottom} />
+              </div>
+            </div>
+            <div className="mx-auto w-full max-w-3xl px-6 pb-5">
+              <ChatInput onSend={ask} disabled={pending} placeholder={placeholder} />
+              <p className="mt-2 text-center text-xs text-fg-subtle">
+                Câu trả lời do mô hình cục bộ sinh ra, hãy kiểm tra lại với nguồn trích dẫn.
+              </p>
+            </div>
+          </>
+        ) : (
+          // Chưa có tin nhắn: câu hỏi và ô nhập nằm giữa màn hình.
+          <div className="flex flex-1 flex-col items-center justify-center px-6 pb-[12vh]">
+            <h1 className="mb-7 text-center text-[28px] leading-tight">
+              {kbId ? (
+                <>
+                  Bạn muốn biết gì trong <span className="font-semibold">{kbName || "bộ tài liệu"}</span>?
+                </>
+              ) : (
+                "Bạn muốn tìm hiểu điều gì?"
+              )}
+            </h1>
+            <div className="w-full max-w-3xl">
+              <ChatInput hero onSend={ask} disabled={false} placeholder={placeholder} />
+            </div>
+            <p className="mt-3 text-sm text-fg-subtle">
+              {kbId
+                ? "Câu trả lời kèm trích dẫn [n] tới đúng đoạn nguồn."
+                : `Tìm trong cả ${kbs?.length ?? 0} bộ tài liệu, kèm trích dẫn [n] tới đúng đoạn nguồn.`}
+            </p>
           </div>
-        </div>
-        <div className="mx-auto w-full max-w-3xl px-6 pb-6">
-          <ChatInput onSend={ask} disabled={pending} />
-          <p className="mt-2 text-center text-xs text-fg-subtle">
-            Câu trả lời do mô hình cục bộ sinh ra, hãy kiểm tra lại với nguồn trích dẫn.
-          </p>
-        </div>
+        )}
       </section>
     </div>
   );
@@ -289,7 +473,7 @@ export function ChatPage() {
       />
     );
   }
-  if (!kbId || !kbs.some((kb) => kb.id === kbId)) return <Navigate to={`/chat/${kbs[0].id}`} replace />;
+  if (kbId && !kbs.some((kb) => kb.id === kbId)) return <Navigate to="/chat" replace />;
   // key: đổi bộ tài liệu thì nạp lại lịch sử hội thoại tương ứng.
-  return <ChatWorkspace key={kbId} kbId={kbId} />;
+  return <ChatWorkspace key={kbId ?? ALL_DATASETS} kbId={kbId ?? null} />;
 }

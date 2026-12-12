@@ -2,10 +2,10 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Bảng màu trung tính theo phong cách RAGFlow; màu nhấn riêng (tím) của RAG Studio. */
+/* Báº£ng mÃ u trung tÃ­nh theo phong cÃ¡ch RAGFlow; mÃ u nháº¥n riÃªng (tÃ­m) cá»§a RAG Studio. */
 :root {
   --c-canvas: #ffffff;
-  --c-panel: #ffffff;
+  --c-panel: #f9f9f9;
   --c-component: #ffffff;
   --c-card: rgba(0, 0, 0, 0.05);
   --c-card-hover: rgba(0, 0, 0, 0.1);

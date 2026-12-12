@@ -1,169 +1,94 @@
-import {
-  BookOpenText,
-  ChevronLeft,
-  ChevronRight,
-  Database,
-  type LucideIcon,
-  MessagesSquare,
-  Moon,
-  PanelLeftOpen,
-  Sun,
-} from "lucide-react";
-import type { ReactNode } from "react";
-import { Link, NavLink, Outlet, useMatch } from "react-router";
+import { CircleHelp, House, type LucideIcon, Moon, Sun } from "lucide-react";
+import { Link, NavLink, Outlet } from "react-router";
 
-import { SidebarProvider, useSidebar } from "../../lib/sidebar";
 import { useTheme } from "../../lib/theme";
 import { cn } from "../../lib/utils";
-import { Button } from "../ui/Button";
 
-const NAV: { to: string; label: string; icon: LucideIcon }[] = [
-  { to: "/datasets", label: "Bộ tài liệu", icon: Database },
-  { to: "/chat", label: "Hỏi đáp", icon: MessagesSquare },
+const NAV: { to: string; label?: string; icon?: LucideIcon; end?: boolean }[] = [
+  { to: "/", icon: House, end: true },
+  { to: "/datasets", label: "Bộ tài liệu" },
+  { to: "/chat", label: "Hỏi đáp" },
 ];
 
 const API_DOCS_URL = `${window.location.protocol}//${window.location.hostname}:8000/docs`;
+const REPO_URL = "https://github.com/kubdev36/viet_rag";
 
-const ITEM = "flex h-10 items-center gap-1 rounded-xl text-base transition-colors";
-
-/** Một mục của thanh bên: icon nằm trong ô 40×40, nhãn ẩn khi thu gọn. */
-function ItemInner({ icon: Icon, label, collapsed }: { icon: LucideIcon; label: string; collapsed: boolean }) {
+function GithubIcon({ className }: { className?: string }) {
   return (
-    <>
-      <span className="flex size-10 shrink-0 items-center justify-center">
-        <Icon className="size-5" strokeWidth={1.5} />
-      </span>
-      {!collapsed && <span className="truncate pr-3">{label}</span>}
-    </>
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden className={className}>
+      <path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.42-2.7 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z" />
+    </svg>
   );
 }
 
-function FooterItem({
-  icon,
-  label,
-  collapsed,
-  onClick,
-  href,
-}: {
-  icon: LucideIcon;
-  label: string;
-  collapsed: boolean;
-  onClick?: () => void;
-  href?: string;
-}): ReactNode {
-  const className = cn(ITEM, "text-sm text-fg-muted hover:bg-card-hover hover:text-fg", collapsed && "w-10");
-  const inner = <ItemInner icon={icon} label={label} collapsed={collapsed} />;
-  return href ? (
-    <a href={href} target="_blank" rel="noreferrer" title={label} className={className}>
-      {inner}
-    </a>
-  ) : (
-    <button type="button" onClick={onClick} title={label} className={className}>
-      {inner}
-    </button>
-  );
-}
+const ICON_LINK =
+  "flex size-8 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-card hover:text-fg";
 
-function AppSidebar() {
-  const { collapsed, setCollapsed, secondaryCollapsed, setSecondaryCollapsed } = useSidebar();
+function AppHeader() {
   const { theme, toggle } = useTheme();
-  const inDataset = useMatch("/datasets/:kbId/*") !== null;
-  const showExpandSecondary = inDataset && secondaryCollapsed;
 
   return (
-    <aside
-      className={cn(
-        "flex h-full shrink-0 flex-col overflow-hidden bg-canvas transition-[width] duration-300 ease-in-out",
-        collapsed ? "w-16" : "w-60",
-        collapsed && inDataset && "border-r border-line",
-      )}
-    >
-      <header className="flex h-16 shrink-0 items-center gap-2 px-3">
-        {!(collapsed && showExpandSecondary) && (
-          <Link to="/datasets" aria-label="RAG Studio" className="flex size-10 shrink-0 items-center justify-center">
-            <img
-              src="/logo-mark.png"
-              alt="RAG Studio"
-              className={cn("transition-[width,height] duration-300 ease-in-out", collapsed ? "size-6" : "size-8")}
-            />
-          </Link>
-        )}
-        {!collapsed && (
-          <span className="text-lg font-bold tracking-tight whitespace-nowrap">
-            RAG <span className="text-accent">Studio</span>
-          </span>
-        )}
-        {showExpandSecondary && (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className={cn(!collapsed && "ml-auto")}
-            aria-label="Mở thanh bên"
-            title="Mở thanh bên"
-            onClick={() => setSecondaryCollapsed(false)}
-          >
-            <PanelLeftOpen className="size-4" />
-          </Button>
-        )}
-      </header>
+    <header className="relative flex h-16 shrink-0 items-center justify-between px-5">
+      <Link to="/" className="flex items-center gap-2" aria-label="RAG Studio – trang chủ">
+        <img src="/logo-mark.png" alt="" className="size-8" />
+        <span className="text-lg font-bold tracking-tight whitespace-nowrap">
+          RAG <span className="text-accent">Studio</span>
+        </span>
+      </Link>
 
-      <nav className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
-        <ul className="flex flex-col gap-1">
-          {NAV.map(({ to, label, icon }) => (
-            <li key={to}>
-              <NavLink
-                to={to}
-                title={collapsed ? label : undefined}
-                className={({ isActive }) =>
-                  cn(
-                    ITEM,
-                    collapsed && "w-10",
-                    isActive ? "bg-card text-fg" : "text-fg-muted hover:bg-card-hover hover:text-fg",
-                  )
-                }
-              >
-                <ItemInner icon={icon} label={label} collapsed={collapsed} />
-              </NavLink>
-            </li>
-          ))}
-          <li aria-hidden className="my-2 h-px bg-line" />
-        </ul>
+      {/* Nhóm tab dạng viên thuốc, căn giữa màn hình. */}
+      <nav
+        aria-label="Điều hướng chính"
+        className="absolute left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full border border-line bg-card p-1"
+      >
+        {NAV.map(({ to, label, icon: Icon, end }) => (
+          <NavLink
+            key={to}
+            to={to}
+            end={end}
+            aria-label={label ?? "Trang chủ"}
+            className={({ isActive }) =>
+              cn(
+                "flex h-9 items-center justify-center rounded-full text-base transition-colors",
+                Icon ? "w-16" : "px-6",
+                isActive
+                  ? "bg-fg text-canvas shadow-[inset_0_-2px_0_var(--color-accent)]"
+                  : "text-fg hover:bg-card-hover",
+              )
+            }
+          >
+            {Icon ? <Icon className="size-5" strokeWidth={1.75} /> : label}
+          </NavLink>
+        ))}
       </nav>
 
-      <footer className={cn("mt-auto flex shrink-0 flex-col gap-1", collapsed ? "p-3" : "p-3")}>
-        <FooterItem icon={BookOpenText} label="Tài liệu API" collapsed={collapsed} href={API_DOCS_URL} />
-        <FooterItem
-          icon={theme === "dark" ? Sun : Moon}
-          label={theme === "dark" ? "Giao diện sáng" : "Giao diện tối"}
-          collapsed={collapsed}
-          onClick={toggle}
-        />
+      <div className="flex items-center gap-2">
+        <a href={REPO_URL} target="_blank" rel="noreferrer" className={ICON_LINK} title="Mã nguồn trên GitHub">
+          <GithubIcon className="size-4" />
+        </a>
+        <a href={API_DOCS_URL} target="_blank" rel="noreferrer" className={ICON_LINK} title="Tài liệu API">
+          <CircleHelp className="size-4" />
+        </a>
         <button
           type="button"
-          onClick={() => setCollapsed(!collapsed)}
-          aria-label={collapsed ? "Mở rộng thanh bên" : "Thu gọn thanh bên"}
-          title={collapsed ? "Mở rộng thanh bên" : "Thu gọn thanh bên"}
-          className={cn(
-            "mt-1 flex h-8 w-full items-center rounded-xl px-3 text-fg-muted hover:bg-card hover:text-fg",
-            collapsed ? "justify-center px-0" : "justify-end",
-          )}
+          onClick={toggle}
+          className={ICON_LINK}
+          title={theme === "dark" ? "Giao diện sáng" : "Giao diện tối"}
         >
-          {collapsed ? <ChevronRight className="size-4" /> : <ChevronLeft className="size-4" />}
+          {theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
         </button>
-      </footer>
-    </aside>
+      </div>
+    </header>
   );
 }
 
 export function AppLayout() {
   return (
-    <SidebarProvider>
-      <div className="flex h-full min-w-0">
-        <AppSidebar />
-        <main className="size-full min-w-0 min-h-0 overflow-hidden">
-          <Outlet />
-        </main>
-      </div>
-    </SidebarProvider>
+    <div className="flex h-full min-w-0 flex-col">
+      <AppHeader />
+      <main className="min-h-0 min-w-0 flex-1 overflow-hidden">
+        <Outlet />
+      </main>
+    </div>
   );
 }

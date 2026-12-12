@@ -87,6 +87,9 @@ export function useSearch(kbId: string) {
   });
 }
 
-export function useChat(kbId: string) {
-  return useMutation({ mutationFn: (v: { query: string; topK: number }) => api.chat(kbId, v.query, v.topK) });
+/** kbId = null: hỏi trên mọi bộ tài liệu. */
+export function useChat(kbId: string | null) {
+  return useMutation({
+    mutationFn: (v: { query: string; topK: number }) => api.chat(kbId ? [kbId] : null, v.query, v.topK),
+  });
 }

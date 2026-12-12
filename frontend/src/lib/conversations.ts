@@ -16,6 +16,9 @@ export interface Conversation {
   turns: Turn[];
 }
 
+/** Khoá lưu lịch sử của chế độ hỏi trên mọi bộ tài liệu. */
+export const ALL_DATASETS = "all";
+
 const storageKey = (kbId: string) => `rag-studio-conversations:${kbId}`;
 
 function load(kbId: string): Conversation[] {
@@ -58,4 +61,21 @@ export function useConversations(kbId: string) {
   }, []);
 
   return { items, create, remove, updateTurns };
+}
+
+export interface ConversationRef extends Conversation {
+  kbId: string;
+}
+
+/** Các cuộc hội thoại gần đây của mọi bộ tài liệu (mới nhất trước), cho trang chủ. */
+export function recentConversations(limit: number): ConversationRef[] {
+  const prefix = storageKey("");
+  const all: ConversationRef[] = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (!key?.startsWith(prefix)) continue;
+    const kbId = key.slice(prefix.length);
+    for (const c of load(kbId)) all.push({ ...c, kbId });
+  }
+  return all.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, limit);
 }

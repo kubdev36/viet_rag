@@ -55,6 +55,7 @@ export const api = {
       `/knowledge-bases/${kbId}/search`,
       postJson({ query, top_k: topK, min_score: minScore }),
     ),
-  chat: (kbId: string, query: string, topK: number) =>
-    request<ChatResponse>(`/knowledge-bases/${kbId}/chat`, postJson({ query, top_k: topK })),
+  /** kbIds = null: hỏi trên mọi bộ tài liệu. */
+  chat: (kbIds: string[] | null, query: string, topK: number) =>
+    request<ChatResponse>("/chat", postJson({ query, top_k: topK, kb_ids: kbIds })),
 };

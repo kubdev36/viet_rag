@@ -65,7 +65,7 @@ Các trường hợp trên đều có kiểm thử chạy trên PostgreSQL thậ
 
 ## Luồng hỏi đáp
 
-1. Tạo vector cho câu hỏi, rồi tìm top-k chunk gần nhất theo cosine (chỉ mục HNSW).
+1. Tạo vector cho câu hỏi, rồi tìm top-k chunk gần nhất theo cosine (chỉ mục HNSW). Phạm vi tìm: một bộ tài liệu (`/knowledge-bases/{id}/chat`) hoặc nhiều/tất cả (`POST /api/chat` với `kb_ids`, bỏ trống = tất cả). Chunk trùng nội dung (cùng tệp tải vào nhiều bộ) chỉ giữ bản điểm cao nhất.
 2. Ghép các chunk thành ngữ cảnh đánh số `[1]…[k]` và gửi cho LLM, với prompt hệ thống bắt buộc trích dẫn.
 3. Tách các số `[n]` trong câu trả lời để đánh dấu nguồn nào đã được trích dẫn.
 

@@ -6,13 +6,14 @@ import { ChatPage } from "./pages/ChatPage";
 import { ChunkPage } from "./pages/ChunkPage";
 import { DatasetsPage } from "./pages/DatasetsPage";
 import { FilesPage } from "./pages/FilesPage";
+import { HomePage } from "./pages/HomePage";
 import { TestingPage } from "./pages/TestingPage";
 
 export const router = createBrowserRouter([
   {
     element: <AppLayout />,
     children: [
-      { index: true, element: <Navigate to="/datasets" replace /> },
+      { index: true, element: <HomePage /> },
       { path: "datasets", element: <DatasetsPage /> },
       {
         path: "datasets/:kbId",
@@ -25,7 +26,7 @@ export const router = createBrowserRouter([
       { path: "datasets/:kbId/documents/:docId", element: <ChunkPage /> },
       { path: "chat", element: <ChatPage /> },
       { path: "chat/:kbId", element: <ChatPage /> },
-      { path: "*", element: <Navigate to="/datasets" replace /> },
+      { path: "*", element: <Navigate to="/" replace /> },
     ],
   },
 ]);

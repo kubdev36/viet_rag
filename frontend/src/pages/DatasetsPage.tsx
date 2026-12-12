@@ -1,6 +1,6 @@
 import { Database, Ellipsis, Pencil, Plus, Trash2 } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { useNavigate } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 
 import type { KnowledgeBase } from "../api/types";
 import {
@@ -14,7 +14,6 @@ import { ConfirmDialog, Dialog } from "../components/ui/Dialog";
 import { Input, SearchInput } from "../components/ui/Input";
 import { Menu } from "../components/ui/Menu";
 import { EmptyState, ErrorText, Spinner } from "../components/ui/misc";
-import { useSidebar } from "../lib/sidebar";
 import { colorFor, errorMessage, formatDate } from "../lib/utils";
 
 function NameDialog({
@@ -62,16 +61,13 @@ function NameDialog({
   );
 }
 
-function DatasetCard({ kb }: { kb: KnowledgeBase }) {
+export function DatasetCard({ kb }: { kb: KnowledgeBase }) {
   const navigate = useNavigate();
   const rename = useRenameKnowledgeBase();
   const remove = useDeleteKnowledgeBase();
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const { setCollapsed } = useSidebar();
-  // Giống RAGFlow: mở một bộ tài liệu thì thu gọn thanh điều hướng chính.
   const open = () => {
-    setCollapsed(true);
     navigate(`/datasets/${kb.id}`);
   };
 
@@ -146,7 +142,9 @@ export function DatasetsPage() {
   const { data, isLoading, error } = useKnowledgeBases();
   const create = useCreateKnowledgeBase();
   const navigate = useNavigate();
-  const [creating, setCreating] = useState(false);
+  const [params, setParams] = useSearchParams();
+  // Trang chủ mở thẳng hộp thoại tạo mới bằng ?create=1.
+  const [creating, setCreating] = useState(() => params.get("create") === "1");
   const [filter, setFilter] = useState("");
 
   const items = (data ?? []).filter((kb) => kb.name.toLowerCase().includes(filter.trim().toLowerCase()));
@@ -208,6 +206,7 @@ export function DatasetsPage() {
           onClose={() => {
             setCreating(false);
             create.reset();
+            if (params.has("create")) setParams({}, { replace: true });
           }}
           title="Tạo bộ tài liệu"
           initial=""

@@ -1,14 +1,14 @@
 <!doctype html>
-<html lang="vi" class="dark">
+<html lang="vi">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/png" href="/favicon.png" />
     <title>RAG Studio</title>
     <script>
-      // Áp theme trước khi vẽ để tránh nháy màu.
+      // Áp theme trước khi vẽ để tránh nháy màu. Mặc định nền sáng.
       try {
-        if (localStorage.getItem("rag-studio-theme") === "light") document.documentElement.classList.remove("dark");
+        if (localStorage.getItem("rag-studio-theme") === "dark") document.documentElement.classList.add("dark");
       } catch {}
     </script>
   </head>
