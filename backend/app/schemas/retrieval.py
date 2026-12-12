@@ -30,6 +30,9 @@ class SearchHit(BaseModel):
     score: float
     # Điểm BM25 (không giới hạn trên); None khi chunk không chứa từ nào của câu hỏi hoặc chế độ "vector".
     keyword_score: float | None = None
+    # Vị trí trong văn bản pháp luật, ví dụ "Điều 120, Khoản 2–3"; None với tài liệu thường.
+    location: str | None = None
+    heading: str | None = None
 
 
 class ChatSource(SearchHit):

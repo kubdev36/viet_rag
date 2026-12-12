@@ -1,8 +1,8 @@
 import uuid
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import ForeignKey, Index, Integer, Text
-from sqlalchemy.dialects.postgresql import TSVECTOR
+from sqlalchemy import ForeignKey, Index, Integer, Text, text
+from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.config import settings
@@ -23,5 +23,20 @@ class Chunk(Base):
     # theo từ. NULL với chunk chưa được lập chỉ mục từ khóa: chunk đó chỉ tìm được bằng vector.
     search_tokens: Mapped[str | None] = mapped_column(TSVECTOR)
     n_tokens: Mapped[int | None] = mapped_column(Integer)
+    # Vị trí trong văn bản có cấu trúc (app/rag/legal.py): law, chapter, article, clauses, location,
+    # heading. NULL với tài liệu chia theo cách chung.
+    meta: Mapped[dict | None] = mapped_column(JSONB)
 
-    __table_args__ = (Index("ix_chunks_search_tokens", "search_tokens", postgresql_using="gin"),)
+    @property
+    def location(self) -> str | None:
+        return (self.meta or {}).get("location")
+
+    @property
+    def heading(self) -> str | None:
+        return (self.meta or {}).get("heading")
+
+    __table_args__ = (
+        Index("ix_chunks_search_tokens", "search_tokens", postgresql_using="gin"),
+        # Tìm nhanh các chunk của một Điều khi câu hỏi nêu số điều.
+        Index("ix_chunks_article", "kb_id", text("(meta ->> 'article')")),
+    )

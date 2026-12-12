@@ -83,8 +83,10 @@ export function ChunkPage() {
                 <span className="absolute top-0 left-0 rounded-tl-lg rounded-br-lg bg-card-hover px-2 py-0.5 text-[11px] text-fg-subtle tabular-nums">
                   #{c.ord + 1}
                   {c.page != null && ` · trang ${c.page}`}
+                  {c.location && ` · ${c.location}`}
                   {` · ${c.content.length} ký tự`}
                 </span>
+                {c.heading && <p className="mb-1.5 text-xs font-medium text-fg">{c.heading}</p>}
                 <p className="leading-relaxed whitespace-pre-wrap text-fg-muted">
                   <Highlight text={c.content} query={filter} />
                 </p>

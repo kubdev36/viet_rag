@@ -3,7 +3,9 @@
 Ba chế độ:
 - "vector": độ tương đồng cosine giữa embedding câu hỏi và chunk (pgvector).
 - "keyword": BM25 trên từ khóa đã tách từ tiếng Việt (app/rag/keywords.py), tính ngay trong PostgreSQL.
-- "hybrid": lấy ứng viên từ cả hai rồi gộp thứ hạng bằng Reciprocal Rank Fusion (RRF).
+- "hybrid": lấy ứng viên từ cả hai rồi gộp thứ hạng bằng Reciprocal Rank Fusion (RRF). Nếu câu hỏi
+  nêu số điều ("Điều 120 quy định gì"), các chunk của đúng Điều đó (theo metadata của văn bản pháp luật)
+  là danh sách thứ ba được gộp vào.
 
 Ở mọi chế độ, SearchHit.score là độ tương đồng cosine, nên ngưỡng min_score luôn có cùng một nghĩa;
 thứ tự kết quả mới phụ thuộc chế độ.
@@ -20,7 +22,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.llm import get_llm
 from app.models import Chunk, Document, KnowledgeBase
-from app.rag import keywords
+from app.rag import keywords, legal
 from app.schemas.retrieval import SearchHit
 
 SearchMode = Literal["vector", "keyword", "hybrid"]
@@ -100,6 +102,30 @@ def _keyword_ranking(
     return {chunk_id: float(score) for chunk_id, score in db.execute(stmt, params)}
 
 
+def _article_ranking(
+    db: Session,
+    query_vector: list[float],
+    articles: list[str],
+    limit: int,
+    kb_ids: Sequence[uuid.UUID] | None,
+) -> dict[uuid.UUID, float]:
+    """Các chunk thuộc những Điều được nêu trong câu hỏi, xếp theo độ tương đồng cosine.
+
+    Hai luật có thể cùng có "Điều 177"; xếp theo vector thì chunk có tiêu đề ngữ cảnh khớp tên luật trong
+    câu hỏi đứng trước.
+    """
+    distance = Chunk.embedding.cosine_distance(query_vector)
+    stmt = (
+        select(Chunk.id, distance)
+        .where(Chunk.meta["article"].astext.in_(articles))
+        .order_by(distance)
+        .limit(limit)
+    )
+    if kb_ids is not None:
+        stmt = stmt.where(Chunk.kb_id.in_(kb_ids))
+    return {chunk_id: 1 - float(dist) for chunk_id, dist in db.execute(stmt)}
+
+
 def _fuse(rankings: Sequence[tuple[Sequence[uuid.UUID], float]]) -> list[uuid.UUID]:
     """Reciprocal Rank Fusion có trọng số: điểm = tổng trọng_số / (k + thứ hạng) trên các danh sách."""
     scores: dict[uuid.UUID, float] = {}
@@ -137,7 +163,12 @@ def search(
     elif mode == "keyword":
         order = list(by_keyword)
     else:
-        order = _fuse([(list(by_vector), 1.0), (list(by_keyword), settings.hybrid_keyword_weight)])
+        rankings = [(list(by_vector), 1.0), (list(by_keyword), settings.hybrid_keyword_weight)]
+        if articles := legal.article_numbers_in(query):
+            by_article = _article_ranking(db, query_vector, articles, pool, kb_ids)
+            rankings.append((list(by_article), 1.0))
+            by_vector = {**by_article, **by_vector}  # để dùng lại độ tương đồng đã tính
+        order = _fuse(rankings)
 
     similarity = dict(by_vector)
     similarity.update(_similarities(db, query_vector, [cid for cid in order if cid not in similarity]))
@@ -175,6 +206,8 @@ def search(
                 content=chunk.content,
                 score=round(similarity[cid], 4),
                 keyword_score=round(keyword_score, 4) if keyword_score is not None else None,
+                location=chunk.location,
+                heading=chunk.heading,
             )
         )
         if len(hits) == top_k:

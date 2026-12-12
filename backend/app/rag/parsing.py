@@ -23,6 +23,8 @@ _BLANK_LINES = re.compile(r"\n\s*\n")
 class Block:
     text: str
     page: int | None = None
+    # Cỡ chữ chiếm nhiều ký tự nhất trong khối (chỉ có với PDF). Dùng để nhận ra chú thích, số trang.
+    size: float | None = None
 
 
 def parse(data: bytes, filename: str) -> list[Block]:
@@ -40,14 +42,52 @@ def parse_text(text: str) -> list[Block]:
     return [Block(p.strip()) for p in _BLANK_LINES.split(text) if p.strip()]
 
 
+_SUPERSCRIPT = 1  # bit cờ của span trong PyMuPDF
+
+
+def _line_text_and_size(line: dict) -> tuple[str, float | None]:
+    """Chữ của một dòng và cỡ chữ chiếm nhiều chữ cái/chữ số nhất (bỏ qua gạch, dấu chấm trang trí)."""
+    parts = []
+    letters_by_size: dict[float, int] = {}
+    for span in line["spans"]:
+        # Số chú thích viết nhỏ trên dòng ("năm 2024¹") sẽ dính vào chữ thành "20241": bỏ đi.
+        if span["flags"] & _SUPERSCRIPT and span["text"].strip().isdigit():
+            continue
+        parts.append(span["text"])
+        size = round(span["size"], 1)
+        letters_by_size[size] = letters_by_size.get(size, 0) + sum(ch.isalnum() for ch in span["text"])
+    size = max(letters_by_size, key=letters_by_size.__getitem__) if any(letters_by_size.values()) else None
+    return "".join(parts).strip(), size
+
+
 def _parse_pdf(data: bytes) -> list[Block]:
     blocks: list[Block] = []
     with pymupdf.open(stream=data, filetype="pdf") as doc:
         for page_no, page in enumerate(doc, start=1):
-            # Mỗi phần tử: (x0, y0, x1, y1, text, block_no, block_type); block_type 0 là chữ.
-            for b in page.get_text("blocks", sort=True):
-                if b[6] == 0 and b[4].strip():
-                    blocks.append(Block(b[4].strip(), page_no))
+            for b in page.get_text("dict", sort=True)["blocks"]:
+                if b["type"] != 0:  # 0 là khối chữ, 1 là ảnh
+                    continue
+                # PyMuPDF có thể gộp thân văn bản với chú thích cuối trang vào một khối: tách khối mỗi khi
+                # cỡ chữ đổi, để mỗi Block chỉ có một cỡ chữ.
+                current: list[str] = []
+                current_size: float | None = None
+                for line in b["lines"]:
+                    text, size = _line_text_and_size(line)
+                    if not text:
+                        continue
+                    if (
+                        current
+                        and size is not None
+                        and current_size is not None
+                        and abs(size - current_size) > 0.5
+                    ):
+                        blocks.append(Block("\n".join(current), page_no, current_size))
+                        current = []
+                    if not current or current_size is None:
+                        current_size = size
+                    current.append(text)
+                if current:
+                    blocks.append(Block("\n".join(current), page_no, current_size))
     return blocks
 
 

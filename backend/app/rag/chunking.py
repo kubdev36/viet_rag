@@ -2,7 +2,7 @@
 
 Chiến lược giai đoạn 1 ("general"): gộp các đoạn liền nhau cho tới khi đủ max_chars,
 đoạn quá dài thì tách theo câu rồi theo từ; chunk sau lặp lại một ít đuôi chunk trước.
-Các chiến lược theo cấu trúc (Hỏi–Đáp, văn bản pháp luật) thêm ở tuần 6.
+Văn bản pháp luật được chia theo cấu trúc Điều/Khoản ở app/rag/legal.py.
 
 Đơn vị là ký tự, không phải token: đơn giản và đủ dùng lúc đầu.
 """
@@ -20,6 +20,20 @@ _SENTENCE_END = re.compile(r"(?<=[.!?…;:])\s+")
 class Chunk:
     text: str
     page: int | None = None
+    # Tiêu đề ngữ cảnh (ví dụ "Luật … › Chương … › Điều …"): không hiển thị như nội dung nhưng được đưa
+    # vào embedding và chỉ mục từ khóa.
+    heading: str | None = None
+    meta: dict | None = None
+
+    @property
+    def search_text(self) -> str:
+        return search_text(self.text, self.meta)
+
+
+def search_text(content: str, meta: dict | None) -> str:
+    """Chữ dùng để tạo embedding và chỉ mục từ khóa: tiêu đề ngữ cảnh (nếu có) và nội dung."""
+    heading = (meta or {}).get("heading")
+    return f"{heading}\n{content}" if heading else content
 
 
 def chunk_blocks(blocks: Iterable[Block], max_chars: int = 1200, overlap_chars: int = 150) -> list[Chunk]:
@@ -30,7 +44,7 @@ def chunk_blocks(blocks: Iterable[Block], max_chars: int = 1200, overlap_chars: 
     for block in blocks:
         text = " ".join(block.text.split())
         if text:
-            pieces.extend((p, block.page) for p in _split_long(text, max_chars))
+            pieces.extend((p, block.page) for p in split_long(text, max_chars))
 
     chunks: list[Chunk] = []
     current, current_page = "", None
@@ -49,11 +63,11 @@ def chunk_blocks(blocks: Iterable[Block], max_chars: int = 1200, overlap_chars: 
     return chunks
 
 
-def _split_long(text: str, max_chars: int) -> list[str]:
+def split_long(text: str, max_chars: int) -> list[str]:
     """Tách đoạn dài theo câu; câu vẫn quá dài thì tách theo từ."""
     if len(text) <= max_chars:
         return [text]
-    return _pack(
+    return pack(
         (piece for sentence in _SENTENCE_END.split(text) for piece in _split_words(sentence, max_chars)),
         max_chars,
     )
@@ -69,17 +83,18 @@ def _split_words(text: str, max_chars: int) -> list[str]:
             word = word[max_chars:]
         if word:
             words.append(word)
-    return _pack(words, max_chars)
+    return pack(words, max_chars)
 
 
-def _pack(parts: Iterable[str], max_chars: int) -> list[str]:
+def pack(parts: Iterable[str], max_chars: int, sep: str = " ") -> list[str]:
+    """Gộp các phần liền nhau thành khối không quá max_chars (phần đơn lẻ dài hơn thì giữ nguyên)."""
     out: list[str] = []
     current = ""
     for part in parts:
         if not current:
             current = part
-        elif len(current) + 1 + len(part) <= max_chars:
-            current += " " + part
+        elif len(current) + len(sep) + len(part) <= max_chars:
+            current += sep + part
         else:
             out.append(current)
             current = part

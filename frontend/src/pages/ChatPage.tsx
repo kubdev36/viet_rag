@@ -39,7 +39,11 @@ function CitationPill({ source, n }: { source?: ChatSource; n: number }) {
           <span className="mb-1.5 flex items-center gap-1.5 font-medium text-fg">
             <FileIcon filename={source.filename} className="size-3.5" />
             <span className="truncate">{source.filename}</span>
-            {source.page != null && <span className="shrink-0 text-fg-subtle">· trang {source.page}</span>}
+            {source.location ? (
+              <span className="shrink-0 text-fg-subtle">· {source.location}</span>
+            ) : (
+              source.page != null && <span className="shrink-0 text-fg-subtle">· trang {source.page}</span>
+            )}
           </span>
           {/* Lịch sử cũ (trước khi hỏi được nhiều bộ tài liệu) không có kb_name. */}
           {source.kb_name && (
@@ -119,13 +123,20 @@ function TurnView({ turn }: { turn: Turn }) {
                   {cited.map((s) => (
                     <span
                       key={s.chunk_id}
-                      title={s.kb_name ? `Bộ tài liệu: ${s.kb_name}` : undefined}
+                      title={
+                        [s.heading, s.kb_name && `Bộ tài liệu: ${s.kb_name}`].filter(Boolean).join(" — ") ||
+                        undefined
+                      }
                       className="flex max-w-64 items-center gap-1.5 rounded-md border border-line px-2 py-1 text-xs text-fg-muted"
                     >
                       <span className="font-semibold text-accent">{s.n}</span>
                       <FileIcon filename={s.filename} className="size-3.5" />
                       <span className="truncate">{s.filename}</span>
-                      {s.page != null && <span className="shrink-0 text-fg-subtle">tr. {s.page}</span>}
+                      {s.location ? (
+                        <span className="shrink-0 text-fg-subtle">{s.location}</span>
+                      ) : (
+                        s.page != null && <span className="shrink-0 text-fg-subtle">tr. {s.page}</span>
+                      )}
                     </span>
                   ))}
                 </div>

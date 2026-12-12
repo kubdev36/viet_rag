@@ -39,6 +39,16 @@ Phụ thuộc chỉ đi một chiều: `api → services → rag / llm / models`
 2. Worker (`app/worker.py`) lấy việc bằng `services/queue.claim_next` rồi chạy `services/ingestion.process_document`: `parsing` → `embedding` (báo tiến độ `progress_done/progress_total` sau mỗi lô) → `done`.
 3. Frontend tự làm mới danh sách mỗi 2 giây khi còn tài liệu đang xử lý.
 
+### Chia chunk theo cấu trúc văn bản pháp luật
+
+Tài liệu có từ 5 dòng "Điều N." trở lên được coi là văn bản pháp luật và chia bằng `rag/legal.py`; các tài liệu khác vẫn chia theo ký tự (`rag/chunking.py`).
+
+- **Bỏ nhiễu trước khi chia:** chữ cỡ nhỏ hơn thân văn bản (chú thích, số trang), dòng "CÔNG BÁO", dòng chữ ký, số mũ chú thích. Khối chữ của PyMuPDF được tách khi cỡ chữ đổi, vì tiêu đề điều có thể dính chung khối với chú thích.
+- **Nhận diện cấu trúc:** Chương / Mục / Điều / Khoản / Điểm. Số điều phải tăng dần, nên "Điều 5" được trích dẫn giữa câu không bị nhầm thành điều mới.
+- **Ghép chunk:** không bao giờ để hai điều chung một chunk. Điều dài thì cắt theo khoản, rồi theo điểm, rồi theo câu.
+- **Tiêu đề ngữ cảnh:** "Luật … › Chương … › Mục … › Điều …" được ghép vào trước nội dung khi tạo embedding và chỉ mục từ khóa, nhưng không lưu vào `content` (LLM và người dùng thấy văn bản gốc).
+- **Metadata** (cột JSONB `meta`): luật, chương, mục, điều, tên điều, các khoản, vị trí hiển thị ("Điều 120, Khoản 1–3"). Chỉ mục `(kb_id, meta->>'article')`.
+
 ### Hàng đợi trong PostgreSQL
 
 Bảng `documents` chính là hàng đợi: mỗi dòng `status = queued` và `run_after <= now()` là một việc.
@@ -68,7 +78,8 @@ Các trường hợp trên đều có kiểm thử chạy trên PostgreSQL thậ
 1. Tìm kiếm lai (`app/services/retrieval.py`):
    - **Vector:** tạo embedding cho câu hỏi, lấy khoảng 20 chunk gần nhất theo cosine (chỉ mục HNSW).
    - **Từ khóa:** tách từ câu hỏi bằng pyvi và bỏ từ để hỏi ("gì", "bao nhiêu"…), rồi chấm BM25 trong một câu SQL. Chỉ mục GIN tìm ra các chunk chứa ít nhất một từ của câu hỏi. Số lần xuất hiện của mỗi từ lấy từ vị trí lưu trong `tsvector`. N, df và độ dài trung bình tính trên đúng các bộ tài liệu đang tìm.
-   - **Gộp** hai danh sách bằng Reciprocal Rank Fusion (k = 20).
+   - **Theo số điều:** nếu câu hỏi có "Điều N", thêm danh sách thứ ba gồm các chunk có `meta.article = N`, xếp theo cosine. Nhờ vậy "Điều 177" tìm đúng điều 177 thay vì những đoạn chỉ nhắc tới nó.
+   - **Gộp** các danh sách bằng Reciprocal Rank Fusion (k = 20).
 
    Điểm hiển thị luôn là độ tương đồng cosine, kể cả chunk chỉ đến từ nhánh từ khóa, nên ngưỡng `min_score` có cùng nghĩa ở mọi chế độ. Phạm vi tìm: một bộ tài liệu (`/knowledge-bases/{id}/chat`) hoặc nhiều/tất cả (`POST /api/chat` với `kb_ids`, bỏ trống = tất cả). Chunk trùng nội dung (cùng tệp tải vào nhiều bộ) chỉ giữ bản điểm cao nhất.
 2. Ghép các chunk thành ngữ cảnh đánh số `[1]…[k]` và gửi cho LLM, với prompt hệ thống bắt buộc trích dẫn.
@@ -86,7 +97,9 @@ Các trường hợp trên đều có kiểm thử chạy trên PostgreSQL thậ
 | BM25 tự viết trong PostgreSQL thay vì Elasticsearch/OpenSearch hay extension | Không thêm dịch vụ; chỉ mục từ khóa nằm cùng transaction với chunk; `ts_rank` có sẵn không phải BM25 | Tính df trên tập ứng viên mỗi lần hỏi: ổn ở hàng chục nghìn chunk, lớn hơn thì cần bảng thống kê riêng |
 | Tách từ bằng pyvi, lưu `tsvector` tự dựng (từ ghép nối bằng `_`) | Bộ phân tích của PostgreSQL không biết từ ghép tiếng Việt và sẽ cắt "doanh_nghiệp" ở dấu `_`. Khi đo, tách theo từ ghép tốt hơn theo âm tiết | Image backend nặng thêm ~300 MB (scikit-learn); đổi cách tách thì chạy `python -m app.reindex_keywords` |
 | RRF thay vì cộng điểm có trọng số | Điểm cosine và BM25 khác thang đo; RRF chỉ dùng thứ hạng nên không cần chuẩn hoá | Bỏ qua khoảng cách điểm: hạng 1 suýt soát và hạng 1 vượt trội được tính như nhau |
-| Chia chunk theo ký tự | Đơn giản, không phụ thuộc tokenizer | Không khớp chính xác với giới hạn token của model |
+| Chia chunk theo ký tự (tài liệu thường) | Đơn giản, không phụ thuộc tokenizer | Không khớp chính xác với giới hạn token của model |
+| Chia văn bản pháp luật theo Điều/Khoản, tiêu đề ngữ cảnh chỉ dùng để embed | Mỗi chunk nằm trọn trong một điều nên trích dẫn được "Điều X, Khoản Y"; tiêu đề giúp embedding biết đoạn thuộc luật nào, điều nào. Đo trên bộ khó: hit@1 30,4% → 60,9% | Nhận diện dựa trên quy tắc và cỡ chữ của PDF; văn bản trình bày lạ có thể cần thêm quy tắc. Đổi cách chia phải nạp lại tài liệu |
+| Thêm danh sách "theo số điều" vào RRF thay vì lọc cứng | Câu hỏi có "Điều N" vẫn có thể cần đoạn khác; lọc cứng sẽ mất chúng. Khi cùng số điều có ở nhiều luật, cosine với câu hỏi chọn luật đúng | Chỉ nhận dạng "Điều N" viết bằng số |
 | Lưu file qua giao diện `Storage`, mặc định trong Docker là S3 (SeaweedFS) | Cùng mã chạy được trên ổ đĩa, kho tự host hay cloud; chọn bằng `STORAGE_BACKEND` | Thêm một dịch vụ chạy nền (~vài trăm MB RAM) |
 | SeaweedFS thay vì MinIO | MinIO không còn phát hành image Docker miễn phí; SeaweedFS ổn định, giấy phép Apache 2.0 | Giao diện quản trị đơn giản hơn MinIO |
 | boto3 tắt checksum tự động (`when_required`) | Các bản boto3 mới gắn checksum vào mọi request, nhiều kho tương thích S3 chưa hỗ trợ | — |

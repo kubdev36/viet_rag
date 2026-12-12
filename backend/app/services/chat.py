@@ -15,7 +15,9 @@ _CITATION = re.compile(r"\[(\d+)\]")
 
 
 def _label(hit: SearchHit) -> str:
-    return f"{hit.filename}" + (f", trang {hit.page}" if hit.page else "") + f" — bộ tài liệu {hit.kb_name}"
+    where = hit.heading or hit.filename
+    page = f", trang {hit.page}" if hit.page else ""
+    return f"{where}{page} — tệp {hit.filename}, bộ tài liệu {hit.kb_name}"
 
 
 def answer(

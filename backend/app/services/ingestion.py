@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings
 from app.llm.base import LLMProvider
 from app.models import Chunk, DocumentStatus
-from app.rag import keywords
+from app.rag import keywords, legal
 from app.rag.chunking import chunk_blocks
 from app.rag.parsing import parse
 from app.services import queue
@@ -59,11 +59,12 @@ def process_document(
 
     # Bước 1: đọc và chia chunk. Lỗi ở đây không thử lại.
     try:
-        chunks = chunk_blocks(
-            parse(storage.load(object_key(doc)), doc.filename),
-            settings.chunk_max_chars,
-            settings.chunk_overlap_chars,
-        )
+        blocks = parse(storage.load(object_key(doc)), doc.filename)
+        if legal.is_legal(blocks):
+            # Văn bản pháp luật: chia theo Điều/Khoản, kèm tiêu đề ngữ cảnh và vị trí.
+            chunks = legal.chunk_legal(blocks, doc.filename, settings.chunk_max_chars)
+        else:
+            chunks = chunk_blocks(blocks, settings.chunk_max_chars, settings.chunk_overlap_chars)
         if not chunks:
             raise ValueError(
                 "Không trích xuất được chữ nào. Có thể đây là PDF scan; OCR sẽ có ở giai đoạn sau."
@@ -80,7 +81,7 @@ def process_document(
         vectors: list[list[float]] = []
         for start in range(0, len(chunks), settings.embed_batch_size):
             batch = chunks[start : start + settings.embed_batch_size]
-            vectors.extend(llm.embed([c.text for c in batch]))
+            vectors.extend(llm.embed([c.search_text for c in batch]))
             checkpoint(progress_done=len(vectors))
 
         # Bước 3: thay chunk cũ bằng chunk mới và đánh dấu xong, trong cùng một transaction.
@@ -95,7 +96,8 @@ def process_document(
                     "content": c.text,
                     "page": c.page,
                     "embedding": v,
-                    **keywords.index_fields(c.text, settings.keyword_tokenizer),
+                    "meta": c.meta,
+                    **keywords.index_fields(c.search_text, settings.keyword_tokenizer),
                 }
                 for i, (c, v) in enumerate(zip(chunks, vectors, strict=True))
             ],

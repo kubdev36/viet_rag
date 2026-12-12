@@ -28,6 +28,10 @@ export interface Chunk {
   ord: number;
   page: number | null;
   content: string;
+  /** Vị trí trong văn bản pháp luật, vd. "Điều 120, Khoản 1–3"; null với tài liệu thường. */
+  location?: string | null;
+  /** Đường dẫn cấu trúc: luật › chương › mục › điều. */
+  heading?: string | null;
 }
 
 export interface SearchHit {
@@ -38,6 +42,10 @@ export interface SearchHit {
   filename: string;
   page: number | null;
   content: string;
+  /** Vị trí trong văn bản pháp luật, vd. "Điều 120, Khoản 1–3"; null với tài liệu thường. */
+  location?: string | null;
+  /** Đường dẫn cấu trúc: luật › chương › mục › điều. */
+  heading?: string | null;
   /** Độ tương đồng cosine (0–1), có ở mọi chế độ tìm. */
   score: number;
   /** Điểm BM25; null khi đoạn không chứa từ khóa nào của câu hỏi. */

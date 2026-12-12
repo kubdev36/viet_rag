@@ -147,7 +147,13 @@ export function TestingPage() {
               <div className="mt-3 flex items-center justify-end gap-1.5 text-xs text-fg-subtle">
                 <FileIcon filename={hit.filename} className="size-3.5" />
                 <span className="truncate">{hit.filename}</span>
-                {hit.page != null && <span>· trang {hit.page}</span>}
+                {hit.location ? (
+                  <span className="shrink-0" title={hit.heading ?? undefined}>
+                    · {hit.location}
+                  </span>
+                ) : (
+                  hit.page != null && <span>· trang {hit.page}</span>
+                )}
               </div>
             </article>
           ))}

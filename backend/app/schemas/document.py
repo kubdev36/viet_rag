@@ -28,3 +28,6 @@ class ChunkRead(BaseModel):
     ord: int
     page: int | None
     content: str
+    # Với văn bản pháp luật: "Điều 120, Khoản 2–3" và tiêu đề ngữ cảnh "Luật … › Chương … › Điều …".
+    location: str | None = None
+    heading: str | None = None

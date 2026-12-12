@@ -12,7 +12,7 @@ Thứ tự đã thống nhất: phần cốt lõi → bộ đánh giá → Agent
 | 2 | ✅ **Xong 12/12/2026.** Hàng đợi xử lý trong PostgreSQL (`SELECT … FOR UPDATE SKIP LOCKED`) thay cho BackgroundTasks; xoá/nạp lại tài liệu; hiển thị tiến độ | Tắt server giữa chừng, bật lại thì tài liệu vẫn được xử lý tiếp. ✅ Đã thử: kill worker giữa chừng, bật lại thì xử lý tiếp; 12 kiểm thử hàng đợi trên PostgreSQL thật |
 | 3 | ✅ **Xong 12/12/2026.** **Bộ đánh giá v1:** 57 câu cơ bản (`eval/legal-v1.jsonl`) và 28 câu khó (`eval/legal-v1-hard.jsonl`: diễn đạt đời thường, hỏi theo số điều, dữ kiện dễ nhầm, câu không có đáp án) trên 3 văn bản luật; đo số liệu gốc với tìm kiếm chỉ dùng vector | Có số hit@5 và MRR gốc. ✅ Xem bảng cuối trang |
 | 4 | ✅ **Xong 12/12/2026.** **BM25 + tách từ tiếng Việt** (pyvi), tính BM25 ngay trong PostgreSQL, gộp với vector bằng RRF; chọn chế độ tìm trên trang kiểm thử | hit@5 tăng so với số gốc. ⚠️ hit@5 không tăng (bộ cơ bản −1 câu); hit@1 tăng nhưng chưa có ý nghĩa thống kê (lợi ròng 4 câu và 1 câu). Lợi ích rõ: hit@20 bộ khó 69,6% → 82,6%, làm nền cho rerank |
-| 5 | Chunk theo cấu trúc: **Hỏi–Đáp** và **văn bản pháp luật** (Chương/Mục/Điều/Khoản, lưu vào metadata) (làm trước rerank: phải tính lại embedding một lần, và rerank nên đo trên chunk đã ổn định) | Trích dẫn hiển thị "Điều 25, Khoản 2" |
+| 5 | ✅ **Xong 12/12/2026.** Chunk theo cấu trúc **văn bản pháp luật** (Chương/Mục/Điều/Khoản/Điểm, lưu vào metadata JSONB), bỏ chú thích/số trang/dòng Công báo, tiêu đề ngữ cảnh khi embed, ưu tiên đúng điều khi câu hỏi có "Điều N". Hỏi–Đáp để sau | Trích dẫn hiển thị "Điều 25, Khoản 2". ✅ Bộ khó: hit@1 30,4% → 60,9%, hit@5 56,5% → 73,9% (8 câu lên hạng, 1 câu xuống, p ≈ 0,04) |
 | 6 | **Rerank** (ứng viên từ tìm kiếm lai) bằng `bge-reranker-v2-m3`; thử nghiệm các giá trị top-k | Bảng so sánh: vector / lai / lai + chunk theo Điều / + rerank; ngưỡng "không tìm thấy" theo điểm rerank |
 | 7 | Xem/sửa chunk (sửa xong thì tạo lại embedding); trang kiểm thử tìm kiếm | Sửa được chunk sai qua giao diện |
 | 8 | ~~Frontend React + TypeScript~~ (đã làm sớm, 12/12/2026). Còn lại: hiển thị câu trả lời theo luồng (streaming), giữ lịch sử chat khi chuyển tab | Câu trả lời hiện dần từng chữ |
@@ -43,3 +43,9 @@ Canvas agent kéo-thả · knowledge compilation · bot đa kênh · nhiều lo�
 | 12/12/2026 | **hybrid (RRF k = 20)** · `legal-v1` | 96,5% | **0,818** | hit@1 = **71,9%** (+7,0). Tham số chọn trên bộ này |
 | 12/12/2026 | **hybrid (RRF k = 20)** · `legal-v1-hard` | 56,5% | 0,406 | hit@1 = 30,4% (+4,3). Hỏi theo số điều: 16,7% → 50%; câu đời thường: 58,3% → 41,7% |
 | 12/12/2026 | vector → hybrid · hit@20 bộ khó | 69,6% → 82,6% | | Đo ở top 20 (số ứng viên cho rerank): hỏi theo số điều 33,3% → 66,7%; câu đời thường 75,0% → 83,3% |
+| 12/12/2026 | **Tuần 5:** chunk theo Điều · vector · `legal-v1` | 98,2% | 0,904 | hit@1 = 84,2% (+19,3; 17 câu lên hạng, 4 câu xuống) |
+| 12/12/2026 | **Tuần 5:** chunk theo Điều · vector · `legal-v1-hard` | 60,9% | 0,433 | hit@1 = 30,4%. Hỏi theo số điều: 16,7% |
+| 12/12/2026 | **Tuần 5:** chunk theo Điều · keyword · `legal-v1` / `legal-v1-hard` | 84,2% / 65,2% | 0,699 / 0,523 | hit@1 = 61,4% / 43,5% |
+| 12/12/2026 | **Tuần 5:** chunk theo Điều · **hybrid** · `legal-v1` | **100%** | 0,837 | hit@1 = 73,7%. Thấp hơn vector ở hit@1: BM25 vẫn kéo tụt vài câu |
+| 12/12/2026 | **Tuần 5:** chunk theo Điều · **hybrid** · `legal-v1-hard` | **73,9%** | **0,667** | hit@1 = **60,9%**. Hỏi theo số điều: 100% (hit@1 83%); câu đời thường: 50,0%. hit@20 = 91,3% |
+

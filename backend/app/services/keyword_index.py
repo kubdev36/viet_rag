@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.models import Chunk
 from app.rag import keywords
+from app.rag.chunking import search_text
 
 log = logging.getLogger(__name__)
 
@@ -18,7 +19,7 @@ def reindex(db: Session, *, only_missing: bool = False, batch_size: int = 200) -
     done = 0
     last_id = None
     while True:
-        stmt = select(Chunk.id, Chunk.content).order_by(Chunk.id).limit(batch_size)
+        stmt = select(Chunk.id, Chunk.content, Chunk.meta).order_by(Chunk.id).limit(batch_size)
         if last_id is not None:
             stmt = stmt.where(Chunk.id > last_id)
         if only_missing:
@@ -26,8 +27,8 @@ def reindex(db: Session, *, only_missing: bool = False, batch_size: int = 200) -
         rows = db.execute(stmt).all()
         if not rows:
             break
-        for chunk_id, content in rows:
-            fields = keywords.index_fields(content, mode)
+        for chunk_id, content, meta in rows:
+            fields = keywords.index_fields(search_text(content, meta), mode)
             db.execute(update(Chunk).where(Chunk.id == chunk_id).values(**fields))
         db.commit()
         done += len(rows)
