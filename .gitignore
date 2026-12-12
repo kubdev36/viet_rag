@@ -1,0 +1,16 @@
+# Dữ liệu chạy local
+data/
+eval/results/
+eval/questions.jsonl
+.env
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Frontend
+node_modules/
+dist/

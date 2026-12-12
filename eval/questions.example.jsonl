@@ -1,0 +1,4 @@
+// Sao chép file này thành questions.jsonl rồi thay bằng câu hỏi từ tài liệu thật của bạn.
+// Mỗi dòng là một câu hỏi. Dòng bắt đầu bằng // sẽ bị bỏ qua.
+{"question": "Thời gian thử việc tối đa là bao lâu?", "expected_doc": "bo-luat-lao-dong.pdf", "expected_text": "không quá 180 ngày"}
+{"question": "Người lao động được nghỉ phép năm bao nhiêu ngày?", "expected_doc": "bo-luat-lao-dong.pdf", "expected_text": "12 ngày làm việc"}

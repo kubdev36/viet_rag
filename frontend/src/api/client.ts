@@ -1,0 +1,50 @@
+import type { ChatResponse, Chunk, DocumentItem, KnowledgeBase, SearchHit } from "./types";
+
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`/api${path}`, init);
+  if (res.status === 204) return undefined as T;
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    const detail = typeof data?.detail === "string" ? data.detail : `Lỗi máy chủ (${res.status})`;
+    throw new ApiError(res.status, detail);
+  }
+  return data as T;
+}
+
+const postJson = (body: unknown): RequestInit => ({
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+export const api = {
+  listKnowledgeBases: () => request<KnowledgeBase[]>("/knowledge-bases"),
+  getKnowledgeBase: (id: string) => request<KnowledgeBase>(`/knowledge-bases/${id}`),
+  createKnowledgeBase: (name: string) => request<KnowledgeBase>("/knowledge-bases", postJson({ name })),
+  deleteKnowledgeBase: (id: string) => request<void>(`/knowledge-bases/${id}`, { method: "DELETE" }),
+
+  listDocuments: (kbId: string) => request<DocumentItem[]>(`/knowledge-bases/${kbId}/documents`),
+  uploadDocuments: (kbId: string, files: File[]) => {
+    const form = new FormData();
+    for (const file of files) form.append("files", file);
+    return request<DocumentItem[]>(`/knowledge-bases/${kbId}/documents`, { method: "POST", body: form });
+  },
+  reprocessDocument: (docId: string) =>
+    request<DocumentItem>(`/documents/${docId}/reprocess`, { method: "POST" }),
+  deleteDocument: (docId: string) => request<void>(`/documents/${docId}`, { method: "DELETE" }),
+  listChunks: (docId: string) => request<Chunk[]>(`/documents/${docId}/chunks`),
+
+  search: (kbId: string, query: string, topK: number) =>
+    request<SearchHit[]>(`/knowledge-bases/${kbId}/search`, postJson({ query, top_k: topK })),
+  chat: (kbId: string, query: string, topK: number) =>
+    request<ChatResponse>(`/knowledge-bases/${kbId}/chat`, postJson({ query, top_k: topK })),
+};

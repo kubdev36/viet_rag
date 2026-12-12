@@ -1,0 +1,9 @@
+{
+  "identities": [
+    {
+      "name": "vietrag",
+      "credentials": [{ "accessKey": "vietrag", "secretKey": "vietrag-secret-local" }],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+# Lưu mọi file văn bản với xuống dòng LF, kể cả khi làm việc trên Windows,
+# để file chạy trong container Linux không bị lỗi ký tự CRLF.
+* text=auto eol=lf
